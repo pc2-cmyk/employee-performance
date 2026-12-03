@@ -5,7 +5,7 @@ export function calculateEntryScore(entry) {
   const allowedMins = Number(entry.allowedMins) || 0;
   const actualMins = Number(entry.actualMins) || 0;
 
-  if (entry.awardedMarks != null) {
+  if (entry.awardedMarks != null && (entry.taskType !== 'Daily Task' || entry.updatedAt)) {
     return {
       excluded: false,
       baseEarned: null,
@@ -32,6 +32,13 @@ export function calculateEntryScore(entry) {
   const safeDone = Math.min(Math.max(done, 0), received);
   const ratio = safeDone / received;
   const baseEarned = Number((maxPoints * ratio).toFixed(2));
+
+  if (entry.dailyPunch) {
+    return {
+      excluded: false, baseEarned, timePenalty: 0, netPoints: baseEarned,
+      steps: [`Punched on the task date · ${safeDone} of ${received} completed · ${baseEarned} of ${maxPoints} points.`]
+    };
+  }
 
   let overrunMins = 0;
   let penaltyRate = 0;
