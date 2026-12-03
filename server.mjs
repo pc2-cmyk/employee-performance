@@ -40,7 +40,22 @@ const taskFields = [
 async function connect() {
   if (connectionString) {
     const { Pool } = await import('pg');
-    const pool = new Pool({ connectionString, max: 3, connectionTimeoutMillis: 5000 });
+    const databaseUrl = new URL(connectionString);
+    const supabase = databaseUrl.hostname.endsWith('.supabase.co')
+      || databaseUrl.hostname.endsWith('.supabase.com');
+    const options = { connectionString, max: 3, connectionTimeoutMillis: 5000 };
+    if (supabase) {
+      // node-postgres replaces explicit TLS options when these URL parameters are present.
+      for (const parameter of ['sslmode', 'sslcert', 'sslkey', 'sslrootcert', 'ssl']) {
+        databaseUrl.searchParams.delete(parameter);
+      }
+      options.connectionString = databaseUrl.href;
+      options.ssl = {
+        ca: readFileSync(new URL('./certificates/supabase-root.crt', import.meta.url), 'utf8'),
+        rejectUnauthorized: true
+      };
+    }
+    const pool = new Pool(options);
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
