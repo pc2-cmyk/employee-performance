@@ -111,7 +111,7 @@ function EmployeeSelect({ people }) {
   </Select>;
 }
 
-function TaskForm({ people, task, refresh }) {
+function TaskForm({ people, person, task, refresh }) {
   const [category, setCategory] = useState(task?.taskType ?? 'Daily Task');
   const daily = category === 'Daily Task';
   const locked = task?.taskType === 'Daily Task' && !!task.updatedAt;
@@ -125,7 +125,9 @@ function TaskForm({ people, task, refresh }) {
     if (!task) setCategory('Daily Task');
     refresh();
   }}>
-    {!task && <EmployeeSelect people={people} />}
+    {!task && (person
+      ? <input type="hidden" name="userId" value={person.id} />
+      : <EmployeeSelect people={people} />)}
     {!task && <Select label="Task template (optional)" defaultValue="" required={false} onChange={event => {
       const template = DEFAULT_TASKS.find(item => item.id === event.target.value);
       if (!template) return;
@@ -437,11 +439,23 @@ function Dashboard({ user }) {
             <div><dt>Audit deduction</dt><dd>{personal.deduction}</dd></div>
           </dl>
         </section>}
+        {admin && person && <details className="panel">
+          <summary>Add task for {person.name}</summary>
+          <TaskForm person={person} refresh={refresh} />
+        </details>}
         {(!admin || employee || tab === 'tasks') && <TaskList data={report} admin={admin} refresh={refresh} />}
         {admin && !employee && tab === 'assign' && <section className="panel"><h2>Assign an individual task</h2>
           {report.people.length ? <TaskForm people={report.people} refresh={refresh} /> : <p>Create an employee account first.</p>}
         </section>}
-        {admin && !employee && tab === 'people' && <section className="panel"><h2>Employee accounts</h2><PeopleForms people={report.people} refresh={refresh} /></section>}
+        {admin && !employee && tab === 'people' && <>
+          <section className="panel">
+            <h2>Employee tasks</h2>
+            {report.people.length ? <ul>{report.people.map(item => <li key={item.id}>
+              <a href={'?' + new URLSearchParams({ employee: item.id, from, to })}>Manage tasks for {item.name}</a>
+            </li>)}</ul> : <p>Create an employee account first.</p>}
+          </section>
+          <section className="panel"><h2>Employee accounts</h2><PeopleForms people={report.people} refresh={refresh} /></section>
+        </>}
         {admin && !employee && tab === 'audits' && <section className="panel"><h2>Record a mistake and deduct points</h2>
           {report.people.length ? <AuditForm people={report.people} refresh={refresh} /> : <p>Create an employee account first.</p>}
         </section>}
