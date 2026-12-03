@@ -5,6 +5,16 @@ export function calculateEntryScore(entry) {
   const allowedMins = Number(entry.allowedMins) || 0;
   const actualMins = Number(entry.actualMins) || 0;
 
+  if (entry.awardedMarks != null) {
+    return {
+      excluded: false,
+      baseEarned: null,
+      timePenalty: null,
+      netPoints: entry.awardedMarks,
+      steps: [`Admin awarded ${entry.awardedMarks} of ${maxPoints} points.`]
+    };
+  }
+
   if (received <= 0) {
     return {
       excluded: true,

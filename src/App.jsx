@@ -116,7 +116,8 @@ function TaskForm({ people, task, refresh }) {
   return <Form className="grid-form" clear={!task} submit={task ? 'Save assignment' : 'Assign task'} action={async data => {
     await api(task ? 'tasks/' + task.id : 'tasks', task ? 'PATCH' : 'POST', {
       ...data, revision: task?.revision, userId: Number(data.userId), maxPoints: Number(data.maxPoints),
-      allowedMins: Number(data.allowedMins), received: Number(data.received)
+      allowedMins: Number(data.allowedMins), received: Number(data.received),
+      awardedMarks: data.awardedMarks === '' ? null : Number(data.awardedMarks)
     });
     refresh();
   }}>
@@ -140,6 +141,8 @@ function TaskForm({ people, task, refresh }) {
     </Select>
     <Input label="Received quantity" name="received" type="number" min="0" step="any" defaultValue={task?.received ?? 1} />
     <Input label="Max points" name="maxPoints" type="number" min="0" step="any" defaultValue={task?.maxPoints ?? 20} />
+    <Input label="Awarded marks (blank uses automatic scoring)" name="awardedMarks" type="number"
+      min="0" step="any" required={false} defaultValue={task?.awardedMarks ?? ''} />
     <Input label="Allowed minutes" name="allowedMins" type="number" min="1" step="any" defaultValue={task?.allowedMins ?? 60} />
   </Form>;
 }
@@ -206,8 +209,8 @@ function summary(tasks, audits) {
   let earned = 0;
   let updated = 0;
   for (const task of tasks) {
-    if (!task.updatedAt) continue;
-    updated++;
+    if (task.updatedAt) updated++;
+    if (!task.updatedAt && task.awardedMarks == null) continue;
     const score = calculateEntryScore(task);
     if (!score.excluded) max += task.maxPoints;
     earned += score.netPoints;
@@ -258,12 +261,12 @@ function Reports({ data, from, to }) {
 function exportCsv(tasks, people) {
   const names = new Map(people.map(person => [person.id, person.email]));
   const rows = [['Email', 'Task date', 'Completion date', 'Category', 'Task', 'Received', 'Done',
-    'Max points', 'Allowed minutes', 'Actual minutes', 'Work start', 'Work end', 'Base points', 'Time penalty', 'Net points', 'Status', 'Remarks']];
+    'Max points', 'Allowed minutes', 'Actual minutes', 'Work start', 'Work end', 'Base points', 'Time penalty', 'Net points', 'Awarded marks', 'Status', 'Remarks']];
   for (const task of tasks) {
     const score = calculateEntryScore(task);
     rows.push([names.get(task.userId), task.taskDate, task.completionDate, task.taskType, task.taskName,
       task.received, task.done, task.maxPoints, task.allowedMins, task.actualMins, task.shiftStart, task.shiftEnd, score.baseEarned,
-      score.timePenalty, score.netPoints, status(task), task.remarks]);
+      score.timePenalty, score.netPoints, task.awardedMarks, status(task), task.remarks]);
   }
   const csv = rows.map(row => row.map(value => {
     const plain = String(value ?? '');
@@ -288,14 +291,14 @@ function TaskList({ data, admin, refresh }) {
       return <details className="task" key={task.id}>
         <summary>
           <div><strong>{task.taskName}</strong><small>{task.taskDate} · {task.taskType}{admin && ' · ' + names.get(task.userId)}</small></div>
-          <span>{status(task)} · {task.updatedAt && !score.excluded ? score.netPoints + ' / ' + task.maxPoints + ' pts' : '—'}</span>
+          <span>{status(task)} · {(task.updatedAt || task.awardedMarks != null) && !score.excluded ? score.netPoints + ' / ' + task.maxPoints + ' pts' : '—'}</span>
         </summary>
         <div className="task-content">
           <p>Received {task.received} · Done {task.done} · Actual {task.actualMins} min · Allowed {task.allowedMins} min · Max {task.maxPoints} pts</p>
-          {!!task.updatedAt && <ol>{score.steps.map(step => <li key={step}>{step.replace(/^\d+\. /, '')}</li>)}</ol>}
+          {(task.updatedAt || task.awardedMarks != null) && <ol>{score.steps.map(step => <li key={step}>{step.replace(/^\d+\. /, '')}</li>)}</ol>}
           <h3>Update progress</h3>
           <ProgressForm key={'progress-' + task.revision} task={task} refresh={refresh} />
-          {admin && <><h3>Edit assignment</h3><TaskForm key={'edit-' + task.revision} task={task} refresh={refresh} /></>}
+          {admin && <><h3>Edit assignment and marks</h3><TaskForm key={'edit-' + task.revision} task={task} refresh={refresh} /></>}
         </div>
       </details>;
     })}
@@ -334,7 +337,7 @@ function Dashboard({ user }) {
   const report = state.query === query ? state.data : null;
   const person = report?.people.find(item => String(item.id) === employee);
   const personal = report && summary(report.tasks, report.audits);
-  const navigation = [['dashboard', 'Dashboard'], ['tasks', 'Master sheet'], ['assign', 'Assign task'], ['people', 'Employees'], ['audits', 'Mistake audit']];
+  const navigation = [['dashboard', 'Dashboard'], ['tasks', 'Master sheet'], ['assign', 'Add employee task'], ['people', 'Employees'], ['audits', 'Mistake audit']];
   return <>
     <div className="section-heading page-title">
       <div><h1>{employee ? person?.name || 'Employee details' : admin ? 'Performance dashboard' : 'My work'}</h1>
