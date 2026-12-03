@@ -117,7 +117,8 @@ function TaskForm({ people, task, refresh }) {
     await api(task ? 'tasks/' + task.id : 'tasks', task ? 'PATCH' : 'POST', {
       ...data, revision: task?.revision, userId: Number(data.userId), maxPoints: Number(data.maxPoints),
       allowedMins: Number(data.allowedMins), received: Number(data.received),
-      awardedMarks: data.awardedMarks === '' ? null : Number(data.awardedMarks)
+      awardedMarks: data.awardedMarks === '' ? null : Number(data.awardedMarks),
+      repeatDaily: data.repeatDaily === 'on'
     });
     refresh();
   }}>
@@ -139,7 +140,11 @@ function TaskForm({ people, task, refresh }) {
     <Select label="Category" name="taskType" defaultValue={task?.taskType}>
       {categories.map(category => <option key={category}>{category}</option>)}
     </Select>
-    <Input label="Received quantity" name="received" type="number" min="0" step="any" defaultValue={task?.received ?? 1} />
+    {task?.repeatSource == null && <label>
+      <input type="checkbox" name="repeatDaily" defaultChecked={!task || !!task.repeatDaily} />
+      Repeat every day (Daily Task category)
+    </label>}
+    <Input label="Received quantity for this date" name="received" type="number" min="0" step="any" defaultValue={task?.received ?? 0} />
     <Input label="Max points" name="maxPoints" type="number" min="0" step="any" defaultValue={task?.maxPoints ?? 20} />
     <Input label="Awarded marks (blank uses automatic scoring)" name="awardedMarks" type="number"
       min="0" step="any" required={false} defaultValue={task?.awardedMarks ?? ''} />
@@ -185,11 +190,14 @@ function PeopleForms({ people, refresh }) {
 function ProgressForm({ task, refresh }) {
   return <Form className="grid-form" submit="Save progress" action={async data => {
     await api('tasks/' + task.id + '/progress', 'PATCH', {
-      ...data, revision: task.revision, done: Number(data.done), actualMins: Number(data.actualMins)
+      ...data, revision: task.revision, done: Number(data.done), actualMins: Number(data.actualMins),
+      ...(data.received !== undefined && { received: Number(data.received) })
     });
     refresh();
   }}>
-    <Input label="Done quantity" name="done" type="number" min="0" max={task.received} step="any" defaultValue={task.done} />
+    {task.taskType === 'Daily Task' && <Input label="Received quantity for this date" name="received"
+      type="number" min="0" step="any" defaultValue={task.received} />}
+    <Input label="Done quantity" name="done" type="number" min="0" max={task.taskType === 'Daily Task' ? undefined : task.received} step="any" defaultValue={task.done} />
     <Input label="Actual minutes" name="actualMins" type="number" min="0" step="any" defaultValue={task.actualMins} />
     <Input label="Completion date (optional)" name="completionDate" type="date" required={false} min={task.taskDate} defaultValue={task.completionDate} />
     <Input label="Work start (optional)" name="shiftStart" type="time" required={false} defaultValue={task.shiftStart} />
