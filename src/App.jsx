@@ -287,6 +287,33 @@ function exportCsv(tasks, people) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+function DeleteTask({ task, refresh }) {
+  const [error, setError] = useState('');
+  const [pending, setPending] = useState(false);
+  async function remove() {
+    const message = task.repeatDaily
+      ? 'Delete this assignment and stop future repeats? Previous daily entries will be kept.'
+      : 'Delete this task and remove its marks from reports?';
+    if (!window.confirm(message)) return;
+    setPending(true);
+    setError('');
+    try {
+      await api('tasks/' + task.id, 'DELETE', { revision: task.revision });
+      refresh();
+    } catch (failure) {
+      setError(failure.message);
+    } finally {
+      setPending(false);
+    }
+  }
+  return <>
+    <button type="button" className="secondary" disabled={pending} onClick={remove}>
+      {pending ? 'Deleting…' : 'Delete task'}
+    </button>
+    {error && <p role="alert">{error}</p>}
+  </>;
+}
+
 function TaskList({ data, admin, refresh }) {
   const names = new Map(data.people.map(person => [person.id, person.name]));
   return <section className="panel">
@@ -306,7 +333,11 @@ function TaskList({ data, admin, refresh }) {
           {(task.updatedAt || task.awardedMarks != null) && <ol>{score.steps.map(step => <li key={step}>{step.replace(/^\d+\. /, '')}</li>)}</ol>}
           <h3>Update progress</h3>
           <ProgressForm key={'progress-' + task.revision} task={task} refresh={refresh} />
-          {admin && <><h3>Edit assignment and marks</h3><TaskForm key={'edit-' + task.revision} task={task} refresh={refresh} /></>}
+          {admin && <>
+            <h3>Edit assignment and marks</h3>
+            <TaskForm key={'edit-' + task.revision} task={task} refresh={refresh} />
+            <DeleteTask task={task} refresh={refresh} />
+          </>}
         </div>
       </details>;
     })}
