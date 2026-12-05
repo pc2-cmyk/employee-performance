@@ -75,3 +75,8 @@ dd{font-size:1.35rem;font-weight:700;margin:0}
   text-decoration: underline;
 }
 .task-tracker .tracker-done { color: #185b39; font-weight: 700; }
+
+.task-checklist { list-style: none; padding: 0; }
+.task-checklist li { display: flex; align-items: center; gap: .75rem; margin-block: .5rem; }
+.task-checklist button { text-align: left; }
+.task-checklist button[aria-pressed="true"] { border-color: #254d78; font-weight: 700; }
