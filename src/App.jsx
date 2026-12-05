@@ -482,6 +482,11 @@ function TaskMarks({ data, refresh }) {
     (marking === 'All tasks' || (marking === 'Awaiting marks' ? task.awardedMarks == null : task.awardedMarks != null)));
   return <section className="panel">
     <h2>Task Marks</h2>
+    <details className="task-content">
+      <summary>Add employee task</summary>
+      <TaskForm key={employee} people={data.people}
+        person={data.people.find(person => String(person.id) === employee)} refresh={refresh} />
+    </details>
     <div className="toolbar">
       <Select label="Employee" value={employee} onChange={event => setEmployee(event.target.value)} required={false}>
         <option value="">All employees</option>
@@ -492,7 +497,7 @@ function TaskMarks({ data, refresh }) {
       </Select>
     </div>
     {tasks.length ? <div className="table-wrap"><table className="task-tracker">
-      <thead><tr><th>Date</th><th>Employee</th><th>Task</th><th>Status</th><th>Remarks</th><th>Max marks</th><th>Awarded marks</th></tr></thead>
+      <thead><tr><th>Date</th><th>Employee</th><th>Task</th><th>Status</th><th>Remarks</th><th>Max marks</th><th>Awarded marks</th><th>Actions</th></tr></thead>
       <tbody>{tasks.map(task => <Fragment key={task.id}>
         <tr className="tracker-row">
           <td>{task.taskDate}</td><td>{names.get(task.userId) || '—'}</td>
@@ -508,8 +513,9 @@ function TaskMarks({ data, refresh }) {
             <input aria-label={'Awarded marks for ' + task.taskName} name="marks" type="number"
               min="0" max={task.maxPoints} step="any" placeholder="Awaiting marks" defaultValue={task.awardedMarks ?? ''} />
           </Form></td>
+          <td><DeleteTask task={task} refresh={refresh} /></td>
         </tr>
-        {openTask === task.id && <tr><td colSpan={7}><div className="task-content">
+        {openTask === task.id && <tr><td colSpan={8}><div className="task-content">
           <h3>Edit assignment</h3>
           <TaskForm key={task.revision} task={task} refresh={refresh} />
         </div></td></tr>}
