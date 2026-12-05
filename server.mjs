@@ -426,6 +426,8 @@ async function api(req, res, url) {
     }
     return send(res, {
       holidays,
+      accounts: admin && url.searchParams.get('accounts') === '1'
+        ? await all('SELECT id,name,email,role,temporary FROM users ORDER BY name,email') : [],
       markAssignments: admin && url.searchParams.get('markAssignments') === '1' ? await all(`SELECT *
         FROM tasks WHERE deleted=0 AND repeatSource IS NULL AND carrySource IS NULL
         ORDER BY userId,taskName,id`) : [],

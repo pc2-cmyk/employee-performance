@@ -68,18 +68,27 @@ function Form({ children, action, submit = 'Save', className = '', clear = false
 }
 
 function Login({ user, setUser, logout }) {
+  const [visible, setVisible] = useState(false);
   return <section className="login panel">
     <h1>{user ? 'Change your password' : 'Sign in to GMS'}</h1>
-    <Form submit={user ? 'Set password' : 'Sign in'} action={async data =>
-      setUser(await api(user ? 'password' : 'login', 'POST', data))}>
+    {user && <p>Enter the temporary password for {user.email}, then choose a new password of at least 12 characters.</p>}
+    <Form submit={user ? 'Set password' : 'Sign in'} action={async data => {
+      if (user && data.next !== data.confirm) throw new Error('New passwords do not match.');
+      setUser(await api(user ? 'password' : 'login', 'POST', user ? { current: data.current, next: data.next } : data));
+    }}>
       {user ? <>
-        <Input label="Current password" name="current" type="password" autoComplete="current-password" />
-        <Input label="New password" name="next" type="password" minLength={12} maxLength={128} autoComplete="new-password" />
+        <Input label="Temporary password" name="current" type={visible ? "text" : "password"} autoComplete="current-password" />
+        <Input label="New password" name="next" type={visible ? "text" : "password"} minLength={12} maxLength={128} autoComplete="new-password" />
+        <Input label="Confirm new password" name="confirm" type={visible ? "text" : "password"} minLength={12} maxLength={128} autoComplete="new-password" />
       </> : <>
         <Input label="Email ID" name="email" type="email" autoComplete="username" />
-        <Input label="Password" name="password" type="password" autoComplete="current-password" />
+        <Input label="Password" name="password" type={visible ? "text" : "password"} autoComplete="current-password" />
       </>}
+      <button type="button" className="secondary" aria-pressed={visible} onClick={() => setVisible(value => !value)}>
+        {visible ? 'Hide password' : 'Show password'}
+      </button>
     </Form>
+    {!user && <p className="muted">Use the email listed by your GMS admin. If you need a temporary password, contact your admin.</p>}
     {user && <button className="secondary" onClick={logout}>Sign out</button>}
   </section>;
 }
@@ -158,10 +167,20 @@ function AuditForm({ people, refresh }) {
   </Form>;
 }
 
-function PeopleForms({ people, refresh }) {
+function PeopleForms({ people, accounts, refresh }) {
+  const [notice, setNotice] = useState('');
   return <>
+    <h3>Login accounts</h3>
+    <div className="table-wrap"><table>
+      <thead><tr><th>Name</th><th>Login email</th><th>Role</th><th>Password status</th></tr></thead>
+      <tbody>{accounts.map(account => <tr key={account.id}>
+        <td>{account.name}</td><td>{account.email}</td><td>{account.role}</td>
+        <td>{account.temporary ? 'Temporary · Change on next sign-in' : 'Password set'}</td>
+      </tr>)}</tbody>
+    </table></div>
     <h3>Create a login</h3>
-    <Form className="grid-form" clear submit="Create account" action={async data => { await api('accounts', 'POST', data); refresh(); }}>
+    <p className="muted">Temporary passwords must be at least 12 characters. Share the temporary password privately with the employee.</p>
+    <Form className="grid-form" clear submit="Create account" action={async data => { setNotice(''); await api('accounts', 'POST', data); setNotice('Login created for ' + data.email.trim()); refresh(); }}>
       <Input label="Full name" name="name" maxLength={200} />
       <Select label="Role" name="role"><option>Employee</option><option>Admin</option></Select>
       <Input label="Email ID" name="email" type="email" />
@@ -170,13 +189,16 @@ function PeopleForms({ people, refresh }) {
     {!!people.length && <>
       <h3>Reset employee password</h3>
       <Form className="grid-form" clear submit="Reset password" action={async ({ userId, password }) => {
+        setNotice('');
         await api('employees/' + userId + '/password', 'PATCH', { password });
+        setNotice('Temporary password set for ' + people.find(person => String(person.id) === userId)?.email);
         refresh();
       }}>
         <EmployeeSelect people={people} />
         <Input label="New temporary password" name="password" type="password" minLength={12} maxLength={128} autoComplete="new-password" />
       </Form>
     </>}
+    {notice && <p role="status">{notice}</p>}
   </>;
 }
 
@@ -763,7 +785,7 @@ function Dashboard({ user, personalView }) {
   const [version, setVersion] = useState(0);
   const [tab, setTab] = useState('dashboard');
   const refresh = () => setVersion(value => value + 1);
-  const query = new URLSearchParams({ from, to, ...(employee && { employee }), ...(personalView && { view: 'mine' }), ...(admin && tab === 'assign' && { schedules: '1' }), ...(admin && tab === 'marks' && { markAssignments: '1' }) }).toString();
+  const query = new URLSearchParams({ from, to, ...(employee && { employee }), ...(personalView && { view: 'mine' }), ...(admin && tab === 'assign' && { schedules: '1' }), ...(admin && tab === 'marks' && { markAssignments: '1' }), ...(admin && tab === 'people' && { accounts: '1' }) }).toString();
 
   useEffect(() => {
     if (!from || !to || from > to) return;
@@ -865,7 +887,7 @@ function Dashboard({ user, personalView }) {
               <a href={'?' + new URLSearchParams({ employee: item.id, from, to })}>Manage tasks for {item.name}</a>
             </li>)}</ul> : <p>Create an employee account first.</p>}
           </section>
-          <section className="panel"><h2>Employee accounts</h2><PeopleForms people={report.people.filter(item => item.id !== user.id)} refresh={refresh} /></section>
+          <section className="panel"><h2>Employee accounts</h2><PeopleForms accounts={report.accounts ?? []} people={(report.accounts ?? []).filter(item => item.role === 'Employee')} refresh={refresh} /></section>
         </>}
         {admin && !employee && tab === 'holidays' && <Holidays refresh={refresh} />}
         {admin && !employee && tab === 'audits' && <section className="panel"><h2>Record a mistake and deduct points</h2>
