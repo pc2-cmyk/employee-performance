@@ -501,6 +501,26 @@ function TaskList({ data, admin, refresh }) {
   </section>;
 }
 
+function AssignmentSchedules({ data, refresh }) {
+  const names = new Map(data.people.map(person => [person.id, person.name]));
+  return <section className="panel">
+    <h2>Recurring assignments</h2>
+    {data.schedules?.length ? <div className="table-wrap"><table>
+      <thead><tr><th>Employee</th><th>Task</th><th>Frequency</th><th>Status</th><th>Action</th></tr></thead>
+      <tbody>{data.schedules.map(task => <tr key={task.id}>
+        <td>{names.get(task.userId)}</td>
+        <td>{task.taskName}</td>
+        <td>{displayedFrequency(task)}</td>
+        <td>{task.paused ? 'Disabled' : 'Active'}</td>
+        <td><Form submit={task.paused ? 'Activate' : 'Disable'} action={async () => {
+          await api('tasks/' + task.id + '/assignment-activity', 'PATCH', { active: !!task.paused });
+          refresh();
+        }} /><DeleteTask task={task} refresh={refresh} /></td>
+      </tr>)}</tbody>
+    </table></div> : <p>No recurring assignments found.</p>}
+  </section>;
+}
+
 function EmployeeTaskBreakdown({ data, refresh }) {
   const [expanded, setExpanded] = useState(null);
   const [frequency, setFrequency] = useState('All');
@@ -688,7 +708,7 @@ function Dashboard({ user, personalView }) {
   const [version, setVersion] = useState(0);
   const [tab, setTab] = useState('dashboard');
   const refresh = () => setVersion(value => value + 1);
-  const query = new URLSearchParams({ from, to, ...(employee && { employee }), ...(personalView && { view: 'mine' }) }).toString();
+  const query = new URLSearchParams({ from, to, ...(employee && { employee }), ...(personalView && { view: 'mine' }), ...(admin && tab === 'assign' && { schedules: '1' }) }).toString();
 
   useEffect(() => {
     if (!from || !to || from > to) return;
@@ -776,6 +796,7 @@ function Dashboard({ user, personalView }) {
           <section className="panel"><h2>Assign an individual task</h2>
             {report.people.length ? <TaskForm people={report.people} refresh={refresh} /> : <p>Create an employee account first.</p>}
           </section>
+          <AssignmentSchedules data={report} refresh={refresh} />
           <EmployeeTaskBreakdown data={report} refresh={refresh} />
         </>}
         {admin && !employee && tab === 'people' && <>

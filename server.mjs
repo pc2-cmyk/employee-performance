@@ -29,6 +29,12 @@ const schema = `
     auditDate TEXT NOT NULL, cycle TEXT NOT NULL, description TEXT NOT NULL, penaltyPoints REAL NOT NULL
   );
   CREATE TABLE IF NOT EXISTS app_migrations (name TEXT PRIMARY KEY);
+  CREATE TABLE IF NOT EXISTS assignment_pauses (
+    id INTEGER PRIMARY KEY, assignmentId INTEGER NOT NULL REFERENCES tasks(id),
+    pausedOn TEXT NOT NULL, resumedOn TEXT
+  );
+  CREATE UNIQUE INDEX IF NOT EXISTS assignment_one_open_pause
+    ON assignment_pauses(assignmentId) WHERE resumedOn IS NULL;
   CREATE TABLE IF NOT EXISTS holidays (
     holidayDate TEXT PRIMARY KEY, name TEXT NOT NULL
   );
@@ -111,7 +117,7 @@ async function connect() {
     return async (sql, args) => {
       let index = 0;
       const statement = sql
-        .replace(/\b(users|sessions|tasks|audits|holidays)\b/g, 'gms.$1')
+        .replace(/\b(users|sessions|tasks|audits|holidays|assignment_pauses)\b/g, 'gms.$1')
         .replaceAll('gms.users.', 'users.')
         .replaceAll('gms.sessions.', 'sessions.')
         .replace(/\?/g, () => '$' + ++index);
@@ -282,6 +288,16 @@ async function employee(id, includeDualAccess = true) {
   }
   return id;
 }
+function pausedAssignment(dateExpression) {
+  return `EXISTS (
+    SELECT 1 FROM assignment_pauses AS pause
+    WHERE pause.assignmentId=COALESCE(tasks.repeatSource,tasks.id)
+      AND ${dateExpression
+        ? `pause.pausedOn<=${dateExpression} AND (pause.resumedOn IS NULL OR pause.resumedOn>${dateExpression})`
+        : 'pause.resumedOn IS NULL'}
+  )`;
+}
+
 async function api(req, res, url) {
   const route = req.method + ' ' + url.pathname;
   if (req.method !== 'GET' && req.headers.origin) {
@@ -361,7 +377,7 @@ async function api(req, res, url) {
             SELECT userId,day,taskType,taskName,maxPoints,allowedMins,0,id,?,assignedBy FROM tasks
             CROSS JOIN (${dateRows}) AS scheduled
             WHERE repeatDaily=1 AND deleted=0 AND taskDate<day AND COALESCE(repeatFrom,taskDate)<=day
-              AND COALESCE(cadence,'Daily')=? AND (permanentCompletedOn IS NULL OR day<permanentCompletedOn)${scope}
+              AND COALESCE(cadence,'Daily')=? AND (permanentCompletedOn IS NULL OR day<permanentCompletedOn) AND NOT ${pausedAssignment('day')}${scope}
             ON CONFLICT(repeatSource,taskDate) DO NOTHING`, cadence, ...batch, cadence, ...repeatScope);
         }
       }
@@ -378,7 +394,7 @@ async function api(req, res, url) {
     const completedSchedule = `EXISTS (SELECT 1 FROM tasks AS source
       WHERE source.id=COALESCE(tasks.repeatSource,tasks.id) AND source.permanentCompletedOn IS NOT NULL)`;
     const activeTasks = admin ? [] : (await all(
-      `SELECT * FROM tasks WHERE deleted=0 AND updatedAt IS NULL AND NOT ${completedSchedule}
+      `SELECT * FROM tasks WHERE deleted=0 AND updatedAt IS NULL AND NOT ${completedSchedule} AND NOT ${pausedAssignment('tasks.taskDate')} AND NOT ${pausedAssignment()}
        AND (taskDate>=? OR cadence='Once' OR (cadence IS NULL AND taskType<>'Daily Task'))
        AND taskDate<=? AND userId=?` + assigned +
       ' ORDER BY taskDate DESC,id DESC', earliestActiveDate, today, owner, ...assignerArgs
@@ -386,13 +402,17 @@ async function api(req, res, url) {
       canPunchOn(task, today) &&
       (taskFrequency(task) !== 'Daily' || !holidayDates.has(today)));
     const tasks = await all(`SELECT *, CASE WHEN ${completedSchedule} THEN 1 ELSE 0 END AS schedulecompleted
-      FROM tasks WHERE deleted=0 AND taskDate BETWEEN ? AND ?` + scope + assigned + ' ORDER BY taskDate DESC,id DESC', ...args, ...assignerArgs);
+      FROM tasks WHERE deleted=0 AND taskDate BETWEEN ? AND ? AND (updatedAt IS NOT NULL OR NOT ${pausedAssignment('tasks.taskDate')})` + scope + assigned + ' ORDER BY taskDate DESC,id DESC', ...args, ...assignerArgs);
     for (const task of tasks) {
       task.missed = !task.updatedAt && (!task.permanentCompletedOn || task.taskDate < task.permanentCompletedOn) && taskFrequency(task) === 'Daily' &&
         task.taskDate < today && !holidayDates.has(task.taskDate);
     }
     return send(res, {
       holidays,
+      schedules: admin && url.searchParams.get('schedules') === '1' ? await all(`SELECT *,
+        CASE WHEN ${pausedAssignment()} THEN 1 ELSE 0 END AS paused
+        FROM tasks WHERE deleted=0 AND repeatDaily=1 AND repeatSource IS NULL AND permanentCompletedOn IS NULL
+        ORDER BY userId,taskName,id`) : [],
       people: admin ? await all("SELECT id,name,email FROM users WHERE role='Employee' OR (role='Admin' AND email=?) ORDER BY name,email", dualAccessEmail) : [profile(user)],
       activeTasks,
       tasks,
@@ -456,11 +476,11 @@ async function api(req, res, url) {
     const result = await run(`UPDATE tasks SET received=?,done=?,actualMins=?,remarks=?,completionDate=?,shiftStart=?,shiftEnd=?,updatedAt=?,
       dailyPunch=?,awardedMarks=?,punchStatus=?,carryDate=?,workStartDate=?,revision=revision+1 WHERE id=? AND revision=? AND NOT EXISTS (
       SELECT 1 FROM tasks AS source WHERE source.id=COALESCE(tasks.repeatSource,tasks.id) AND source.permanentCompletedOn IS NOT NULL
-    )${tracked ? ' AND updatedAt IS NULL' : ''}`,
+    ) AND NOT ${pausedAssignment('tasks.taskDate')} AND NOT ${pausedAssignment()}${tracked ? ' AND updatedAt IS NULL' : ''}`,
       received, done, actual, remarks,
       completion, start, end, now.toISOString(), tracked ? 1 : 0, task.awardedMarks, punchStatus, carryDate, startDate || null,
       task.id, number(input.revision, 'revision'));
-    if (!result.changes) fail(409, 'This task changed. Refresh before saving again.');
+    if (!result.changes) fail(409, 'This task changed or its assignment is disabled. Refresh before saving again.');
     return send(res, {});
   }
   if (!admin) fail(403, 'Admin access required.');
@@ -494,6 +514,22 @@ async function api(req, res, url) {
     const input = await body(req);
     await run('UPDATE users SET password=?, temporary=1 WHERE id=?', passwordHash(password(input.password)), id);
     await run('DELETE FROM sessions WHERE userId=?', id);
+    return send(res, {});
+  }
+  const assignmentActivity = /^\/api\/tasks\/(\d+)\/assignment-activity$/.exec(url.pathname);
+  if (req.method === 'PATCH' && assignmentActivity) {
+    const input = await body(req);
+    if (typeof input.active !== 'boolean') fail(400, 'Select Active or Disabled.');
+    const id = Number(assignmentActivity[1]);
+    if (!await one(`SELECT id FROM tasks WHERE id=? AND deleted=0 AND repeatDaily=1
+      AND repeatSource IS NULL AND permanentCompletedOn IS NULL`, id)) fail(404, 'Recurring assignment not found.');
+    const today = indiaDate(new Date());
+    if (input.active) {
+      await run('UPDATE assignment_pauses SET resumedOn=? WHERE assignmentId=? AND resumedOn IS NULL', today, id);
+    } else {
+      await run(`INSERT INTO assignment_pauses(assignmentId,pausedOn) VALUES(?,?)
+        ON CONFLICT(assignmentId) WHERE resumedOn IS NULL DO NOTHING`, id, today);
+    }
     return send(res, {});
   }
   const completeAssignment = /^\/api\/tasks\/(\d+)\/complete-assignment$/.exec(url.pathname);
