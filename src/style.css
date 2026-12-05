@@ -51,7 +51,7 @@ dd{font-size:1.35rem;font-weight:700;margin:0}
 .points-chart{margin:16px 0 22px;padding:14px;background:#f1f5fa;border-radius:8px}
 .points-chart figcaption{font-weight:700}
 .points-chart ul{list-style:none;margin:12px 0;padding:0;display:grid;gap:8px}
-.points-chart li{display:grid;grid-template-columns:minmax(75px,1fr) minmax(50px,3fr) auto;gap:10px;align-items:center;font-size:.88rem}
+.points-chart li{display:grid;grid-template-columns:minmax(65px,1fr) minmax(24px,3fr) auto 66px;gap:10px;align-items:center;font-size:.88rem}
 .points-chart li>span:first-child{overflow-wrap:anywhere}
 .points-chart p{margin:0;font-size:.85rem}
 .points-track{position:relative;height:12px}
@@ -83,3 +83,9 @@ dd{font-size:1.35rem;font-weight:700;margin:0}
 
 .marks-form fieldset { display: flex; align-items: center; gap: .4rem; }
 .marks-form input { width: 8.5rem; }
+
+
+.percentage-track{background:#dce6f1;border-radius:4px}
+.performance-gauge{position:relative;display:grid;justify-items:center;width:66px;padding-bottom:2px}
+.gauge-arc{width:64px;height:32px;border-radius:64px 64px 0 0;background:conic-gradient(from 270deg at 50% 100%,#276eb0 0deg var(--gauge-fill),#dce6f1 var(--gauge-fill) 180deg,transparent 180deg);mask:radial-gradient(circle at 50% 100%,transparent 23px,#000 24px)}
+.performance-gauge strong{position:absolute;bottom:0;font-size:.72rem;line-height:1.15}

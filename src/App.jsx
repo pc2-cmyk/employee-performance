@@ -277,6 +277,15 @@ function summary(tasks, audits) {
 }
 const pct = value => value === null ? '—' : value + '%';
 
+function PerformanceGauge({ percent, label }) {
+  const value = Math.min(100, Math.max(0, percent ?? 0));
+  return <div className="performance-gauge" role="img"
+    aria-label={label + ': ' + (percent === null ? 'No marked tasks' : pct(percent))}>
+    <div className="gauge-arc" aria-hidden="true" style={{ '--gauge-fill': value * 1.8 + 'deg' }} />
+    <strong aria-hidden="true">{pct(percent)}</strong>
+  </div>;
+}
+
 function Reports({ data, from, to }) {
   if (!data.people.length) return <p>Create an employee account to begin.</p>;
   const grouped = new Map(data.people.map(person => [person.id, { person, tasks: [], audits: [] }]));
@@ -285,30 +294,29 @@ function Reports({ data, from, to }) {
   const rows = [...grouped.values()].map(({ person, tasks, audits }) => ({
     ...person, count: tasks.length, ...summary(tasks, audits)
   }));
-  const scale = Math.max(1, ...rows.map(row => row.max));
+
   return <section className="panel">
     <h2>Team performance</h2>
     <p className="muted">Earned marks are based on Admin marking. Updates shows how many assigned tasks were filled.</p>
     <figure className="points-chart">
-      <figcaption>Earned points by employee</figcaption>
+      <figcaption>Performance by employee</figcaption>
       <ul>
         {rows.map(row => <li key={row.id}>
           <span>{row.name}</span>
-          <div className="points-track" aria-hidden="true">
-            <div className="points-available" style={{ width: (row.max / scale * 100) + '%' }} />
-            <div className="points-earned" style={{ width: (row.net / scale * 100) + '%' }} />
+          <div className="points-track percentage-track" aria-hidden="true">
+            <div className="points-earned" style={{ width: Math.min(100, row.percent ?? 0) + '%' }} />
           </div>
           <span>{row.net} / {row.max} pts</span>
+          <PerformanceGauge percent={row.percent} label={row.name + ' performance'} />
         </li>)}
       </ul>
-      <p className="muted"><span className="chart-key earned-key" /> Earned <span className="chart-key available-key" /> Eligible maximum</p>
     </figure>
     <div className="table-wrap"><table>
       <thead><tr><th>Employee</th><th>Updates</th><th>Net / Max</th><th>Audit deduction</th><th>Performance</th></tr></thead>
       <tbody>{rows.map(row => <tr key={row.id}>
         <td><a href={'?' + new URLSearchParams({ employee: row.id, from, to })} target="_blank" rel="noopener">{row.name} ↗</a><small>{row.email}</small></td>
         <td>{row.updated} / {row.count}</td><td>{row.net} / {row.max}</td><td>{row.deduction}</td>
-        <td className="performance"><strong>{pct(row.percent)}</strong><meter min="0" max="100" value={row.percent ?? 0} aria-label={row.name + ' performance'} /></td>
+        <td className="performance"><PerformanceGauge percent={row.percent} label={row.name + ' performance'} /></td>
       </tr>)}</tbody>
     </table></div>
   </section>;
