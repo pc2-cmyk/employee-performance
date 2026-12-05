@@ -532,6 +532,39 @@ function TaskMarks({ data, refresh }) {
   </section>;
 }
 
+function Holidays({ refresh }) {
+  const [holidays, setHolidays] = useState(null);
+  const [error, setError] = useState('');
+  async function loadHolidays() {
+    setHolidays(await api('holidays'));
+  }
+  useEffect(() => {
+    loadHolidays().catch(failure => setError(failure.message));
+  }, []);
+  return <section className="panel">
+    <h2>Holidays</h2>
+    <p className="muted">Unsubmitted daily tasks on these dates are excluded from performance. Weekly, monthly and yearly tasks follow their normal schedules.</p>
+    <Form className="grid-form" clear submit="Save holiday" action={async data => {
+      await api('holidays', 'POST', data);
+      refresh();
+      await loadHolidays();
+    }}>
+      <Input label="Holiday date" name="holidayDate" type="date" />
+      <Input label="Holiday name" name="name" maxLength={200} />
+    </Form>
+    {error && <p role="alert">{error}</p>}
+    {holidays && (holidays.length ? <ul>{holidays.map(holiday => <li key={holiday.holidayDate}>
+      <span>{holiday.holidayDate} · {holiday.name}</span>
+      <Form submit="Remove holiday" action={async () => {
+        if (!window.confirm('Remove this holiday and count its daily tasks in performance again?')) return;
+        await api('holidays/' + holiday.holidayDate, 'DELETE');
+        refresh();
+        await loadHolidays();
+      }} />
+    </li>)}</ul> : <p>No holidays added.</p>)}
+  </section>;
+}
+
 function Dashboard({ user }) {
   const admin = user.role === 'Admin';
   const params = new URLSearchParams(admin ? location.search : '');
@@ -562,10 +595,16 @@ function Dashboard({ user }) {
 
   const report = state.query === query ? state.data : null;
   const person = report?.people.find(item => String(item.id) === employee);
-  const personal = report && summary(report.tasks, report.audits);
+  const holidayDates = new Set(report?.holidays?.map(holiday => holiday.holidayDate));
+  const performance = report && {
+    ...report,
+    tasks: report.tasks.filter(task =>
+      task.updatedAt || taskFrequency(task) !== 'Daily' || !holidayDates.has(task.taskDate))
+  };
+  const personal = performance && summary(performance.tasks, performance.audits);
   const doneCount = report?.tasks.filter(task => task.updatedAt && ['Done', 'Completed'].includes(status(task))).length;
 
-  const navigation = [['dashboard', 'Dashboard'], ['tasks', 'Master sheet'], ['marks', 'Task Marks'], ['assign', 'Add employee task'], ['people', 'Employees'], ['audits', 'Mistake deductions']];
+  const navigation = [['dashboard', 'Dashboard'], ['tasks', 'Master sheet'], ['marks', 'Task Marks'], ['assign', 'Add employee task'], ['people', 'Employees'], ['audits', 'Mistake deductions'], ['holidays', 'Holidays']];
   return <>
     <div className="section-heading page-title">
       <div><h1>{employee ? person?.name || 'Employee details' : admin ? 'Performance dashboard' : 'My work'}</h1>
@@ -596,14 +635,14 @@ function Dashboard({ user }) {
     </section>
     {(!from || !to || from > to) ? <p role="alert">Select a valid date range.</p> : !report ?
       <p role={state.query === query && state.error ? 'alert' : 'status'}>{(state.query === query && state.error) || 'Loading performance…'}</p> : <>
-        {admin && !employee && tab === 'dashboard' && <Reports data={report} from={from} to={to} />}
+        {admin && !employee && tab === 'dashboard' && <Reports data={performance} from={from} to={to} />}
         {(!admin || employee) && <section className="panel">
           <h2>Performance for selected dates</h2>
           <dl className="metrics">
             <div><dt>Performance</dt><dd>{pct(personal.total ? round(personal.net / personal.total * 100) : null)}</dd></div>
             <div><dt>Points earned / total</dt><dd>{personal.net} / {personal.total}</dd></div>
             <div><dt>Filled</dt><dd>{personal.updated}</dd></div>
-            <div><dt>Not filled</dt><dd>{report.tasks.length - personal.updated}</dd></div>
+            <div><dt>Not filled</dt><dd>{performance.tasks.length - personal.updated}</dd></div>
             <div><dt>Done</dt><dd>{doneCount}</dd></div>
             <div><dt>Audit deduction</dt><dd>{personal.deduction}</dd></div>
           </dl>
@@ -612,6 +651,10 @@ function Dashboard({ user }) {
           <summary>Add task for {person.name}</summary>
           <TaskForm person={person} refresh={refresh} />
         </details>}
+        {!admin && holidayDates.has(today()) && <p className="panel">
+          Today is a holiday · {report.holidays.find(holiday => holiday.holidayDate === today())?.name}.
+          Daily tasks left unsubmitted will be excluded from performance.
+        </p>}
         {!admin && <FillTask tasks={report.activeTasks ?? report.tasks} refresh={refresh} />}
         {(!admin || employee) && <DailyTaskHistory data={report} admin={admin} refresh={refresh} />}
         {admin && !employee && tab === 'marks' && <TaskMarks data={report} refresh={refresh} />}
@@ -628,6 +671,7 @@ function Dashboard({ user }) {
           </section>
           <section className="panel"><h2>Employee accounts</h2><PeopleForms people={report.people} refresh={refresh} /></section>
         </>}
+        {admin && !employee && tab === 'holidays' && <Holidays refresh={refresh} />}
         {admin && !employee && tab === 'audits' && <section className="panel"><h2>Record a mistake and deduct points</h2>
           {report.people.length ? <AuditForm people={report.people} refresh={refresh} /> : <p>Create an employee account first.</p>}
         </section>}

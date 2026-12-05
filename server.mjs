@@ -28,6 +28,9 @@ const schema = `
     id INTEGER PRIMARY KEY, userId INTEGER NOT NULL REFERENCES users(id),
     auditDate TEXT NOT NULL, cycle TEXT NOT NULL, description TEXT NOT NULL, penaltyPoints REAL NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS holidays (
+    holidayDate TEXT PRIMARY KEY, name TEXT NOT NULL
+  );
   CREATE INDEX IF NOT EXISTS tasks_user_date ON tasks(userId, taskDate);
   CREATE INDEX IF NOT EXISTS audits_user_date ON audits(userId, auditDate);
 `;
@@ -36,7 +39,7 @@ const categories = ['Daily Task', 'Assign by BM Sir', 'LM Sir', 'Other'];
 const taskFields = [
   'userId', 'taskDate', 'taskType', 'taskName', 'maxPoints', 'allowedMins',
   'actualMins', 'completionDate', 'shiftStart', 'shiftEnd', 'updatedAt',
-  'auditDate', 'penaltyPoints', 'awardedMarks', 'repeatDaily', 'repeatSource', 'dailyPunch', 'punchStatus', 'carryDate', 'carrySource', 'repeatFrom', 'assignedBy', 'workStartDate'
+  'holidayDate', 'auditDate', 'penaltyPoints', 'awardedMarks', 'repeatDaily', 'repeatSource', 'dailyPunch', 'punchStatus', 'carryDate', 'carrySource', 'repeatFrom', 'assignedBy', 'workStartDate'
 ];
 
 async function connect() {
@@ -82,7 +85,7 @@ async function connect() {
     return async (sql, args) => {
       let index = 0;
       const statement = sql
-        .replace(/\b(users|sessions|tasks|audits)\b/g, 'gms.$1')
+        .replace(/\b(users|sessions|tasks|audits|holidays)\b/g, 'gms.$1')
         .replaceAll('gms.users.', 'users.')
         .replaceAll('gms.sessions.', 'sessions.')
         .replace(/\?/g, () => '$' + ++index);
@@ -332,6 +335,7 @@ async function api(req, res, url) {
       ' ORDER BY taskDate DESC,id DESC', startOf('Yearly', today), today, owner, ...assignerArgs
     )).filter(task => task.taskDate === today || (task.cadence && canPunchOn(task, today)));
     return send(res, {
+      holidays: await all('SELECT * FROM holidays WHERE holidayDate BETWEEN ? AND ? OR holidayDate=? ORDER BY holidayDate', from, to, today),
       people: admin ? await all("SELECT id,name,email FROM users WHERE role='Employee' ORDER BY name,email") : [profile(user)],
       activeTasks,
       tasks: await all('SELECT * FROM tasks WHERE deleted=0 AND taskDate BETWEEN ? AND ?' + scope + assigned + ' ORDER BY taskDate DESC,id DESC', ...args, ...assignerArgs),
@@ -381,6 +385,21 @@ async function api(req, res, url) {
     return send(res, {});
   }
   if (!admin) fail(403, 'Admin access required.');
+  if (route === 'GET /api/holidays') {
+    return send(res, await all('SELECT * FROM holidays ORDER BY holidayDate DESC'));
+  }
+  if (route === 'POST /api/holidays') {
+    const input = await body(req);
+    await run(`INSERT INTO holidays(holidayDate,name) VALUES(?,?)
+      ON CONFLICT(holidayDate) DO UPDATE SET name=excluded.name`,
+      date(input.holidayDate), label(input.name, 'holiday name'));
+    return send(res, {});
+  }
+  const holiday = /^\/api\/holidays\/(\d{4}-\d{2}-\d{2})$/.exec(url.pathname);
+  if (req.method === 'DELETE' && holiday) {
+    await run('DELETE FROM holidays WHERE holidayDate=?', date(holiday[1]));
+    return send(res, {});
+  }
   if (route === 'POST /api/accounts') {
     const input = await body(req);
     const address = email(input.email);
