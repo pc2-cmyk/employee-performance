@@ -590,8 +590,8 @@ function Holidays({ refresh }) {
   </section>;
 }
 
-function Dashboard({ user }) {
-  const admin = user.role === 'Admin';
+function Dashboard({ user, personalView }) {
+  const admin = user.role === 'Admin' && !personalView;
   const params = new URLSearchParams(admin ? location.search : '');
   const employee = params.get('employee') || '';
   const [period, setPeriod] = useState(employee ? 'Custom' : admin ? 'Weekly' : 'Daily');
@@ -605,7 +605,7 @@ function Dashboard({ user }) {
   const [version, setVersion] = useState(0);
   const [tab, setTab] = useState('dashboard');
   const refresh = () => setVersion(value => value + 1);
-  const query = new URLSearchParams({ from, to, ...(employee && { employee }) }).toString();
+  const query = new URLSearchParams({ from, to, ...(employee && { employee }), ...(personalView && { view: 'mine' }) }).toString();
 
   useEffect(() => {
     if (!from || !to || from > to) return;
@@ -681,6 +681,10 @@ function Dashboard({ user }) {
           Today is a holiday · {report.holidays.find(holiday => holiday.holidayDate === today())?.name}.
           Unsubmitted daily tasks are skipped and excluded from performance.
         </p>}
+        {personalView && <details className="panel">
+          <summary>Add my task</summary>
+          <TaskForm person={user} refresh={refresh} />
+        </details>}
         {!admin && <FillTask tasks={report.activeTasks ?? report.tasks} refresh={refresh} />}
         {(!admin || employee) && <DailyTaskHistory data={performance} admin={admin} refresh={refresh} />}
         {admin && !employee && tab === 'marks' && <TaskMarks data={report} refresh={refresh} />}
@@ -695,7 +699,7 @@ function Dashboard({ user }) {
               <a href={'?' + new URLSearchParams({ employee: item.id, from, to })}>Manage tasks for {item.name}</a>
             </li>)}</ul> : <p>Create an employee account first.</p>}
           </section>
-          <section className="panel"><h2>Employee accounts</h2><PeopleForms people={report.people} refresh={refresh} /></section>
+          <section className="panel"><h2>Employee accounts</h2><PeopleForms people={report.people.filter(item => item.id !== user.id)} refresh={refresh} /></section>
         </>}
         {admin && !employee && tab === 'holidays' && <Holidays refresh={refresh} />}
         {admin && !employee && tab === 'audits' && <section className="panel"><h2>Record a mistake and deduct points</h2>
@@ -713,12 +717,14 @@ function Dashboard({ user }) {
 
 export default function App() {
   const [user, setUser] = useState(undefined);
+  const [personalView, setPersonalView] = useState(false);
   const [error, setError] = useState('');
   useEffect(() => { api('me').then(setUser).catch(failure => setError(failure.message)); }, []);
   async function logout() {
     try {
       await api('logout', 'POST');
       setUser(null);
+      setPersonalView(false);
       setError('');
     } catch (failure) {
       setError(failure.message);
@@ -730,8 +736,12 @@ export default function App() {
     </div></header>
     <main className="shell">
       {error && <p className="error" role="alert">{error}</p>}
+      {user?.personalWork && !user.temporary && <nav aria-label="Workspace view">
+        <button type="button" className={personalView ? 'secondary' : ''} aria-pressed={!personalView} onClick={() => setPersonalView(false)}>Admin Dashboard</button>
+        <button type="button" className={personalView ? '' : 'secondary'} aria-pressed={personalView} onClick={() => setPersonalView(true)}>My Work</button>
+      </nav>}
       {user === undefined ? (!error && <p>Loading…</p>) : !user || user.temporary ?
-        <Login key={user?.id || 'login'} user={user} setUser={setUser} logout={logout} /> : <Dashboard key={user.id} user={user} />}
+        <Login key={user?.id || 'login'} user={user} setUser={setUser} logout={logout} /> : <Dashboard key={user.id + (personalView ? "-mine" : "")} user={user} personalView={personalView} />}
     </main>
   </>;
 }

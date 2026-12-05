@@ -270,9 +270,15 @@ function parseBody(input) {
     return value;
   } catch { fail(400, 'Invalid JSON request.'); }
 }
-const profile = ({ id, email, name, role, temporary }) => ({ id, email, name, role, temporary });
-async function employee(id) {
-  if (!Number.isInteger(id) || !(await one("SELECT id FROM users WHERE id=? AND role='Employee'", id))) fail(400, 'Select an employee.');
+const dualAccessEmail = 'pc.2@mrengineers.com';
+const hasPersonalWork = (role, email) => role === 'Admin' && email === dualAccessEmail;
+const profile = ({ id, email, name, role, temporary }) =>
+  ({ id, email, name, role, temporary, personalWork: hasPersonalWork(role, email) });
+async function employee(id, includeDualAccess = true) {
+  const person = Number.isInteger(id) && await one('SELECT role,email FROM users WHERE id=?', id);
+  if (!person || (person.role !== 'Employee' && !(includeDualAccess && hasPersonalWork(person.role, person.email)))) {
+    fail(400, 'Select an employee.');
+  }
   return id;
 }
 async function api(req, res, url) {
@@ -314,7 +320,8 @@ async function api(req, res, url) {
     return send(res, profile({ ...user, temporary: 0 }));
   }
   if (user.temporary) fail(403, 'Change your temporary password first.');
-  const admin = user.role === 'Admin';
+  const personalWork = hasPersonalWork(user.role, user.email);
+  const admin = user.role === 'Admin' && !(personalWork && url.searchParams.get('view') === 'mine');
   // Earlier self-added rows stored the employee name as their assigner.
   const assigned = admin ? '' : " AND (assignedBy IS NULL OR assignedBy<>? OR EXISTS (SELECT 1 FROM users WHERE role='Admin' AND name=?))";
   const assignerArgs = admin ? [] : [user.name, user.name];
@@ -380,7 +387,7 @@ async function api(req, res, url) {
     }
     return send(res, {
       holidays,
-      people: admin ? await all("SELECT id,name,email FROM users WHERE role='Employee' ORDER BY name,email") : [profile(user)],
+      people: admin ? await all("SELECT id,name,email FROM users WHERE role='Employee' OR (role='Admin' AND email=?) ORDER BY name,email", dualAccessEmail) : [profile(user)],
       activeTasks,
       tasks,
       audits: await all('SELECT * FROM audits WHERE auditDate BETWEEN ? AND ?' + scope + ' ORDER BY auditDate DESC,id DESC', ...args)
@@ -388,7 +395,7 @@ async function api(req, res, url) {
   }
   const missedReason = /^\/api\/tasks\/(\d+)\/missed-reason$/.exec(url.pathname);
   if (req.method === 'PATCH' && missedReason) {
-    if (admin) fail(403, 'The assigned employee must enter the reason.');
+    if (admin && !personalWork) fail(403, 'The assigned employee must enter the reason.');
     const task = await one('SELECT * FROM tasks WHERE deleted=0 AND id=? AND userId=?' + assigned,
       Number(missedReason[1]), user.id, ...assignerArgs);
     if (!task) fail(404, 'Task not found.');
@@ -411,7 +418,7 @@ async function api(req, res, url) {
     const tracked = !!taskFrequency(task) || simple || !!task.punchStatus;
     const now = new Date();
     const today = indiaDate(now);
-    if (!admin && taskFrequency(task) === 'Daily' &&
+    if ((!admin || task.userId === user.id) && taskFrequency(task) === 'Daily' &&
       await one('SELECT 1 FROM holidays WHERE holidayDate=?', today)) fail(400, 'Daily tasks are skipped on holidays.');
     if (tracked && task.updatedAt) fail(409, 'This punch is already submitted and locked.');
     if (tracked && !canPunchOn(task, today)) fail(400, 'Punching is available during the scheduled task period (IST).');
@@ -473,7 +480,7 @@ async function api(req, res, url) {
   }
   const reset = /^\/api\/employees\/(\d+)\/password$/.exec(url.pathname);
   if (req.method === 'PATCH' && reset) {
-    const id = await employee(Number(reset[1]));
+    const id = await employee(Number(reset[1]), false);
     const input = await body(req);
     await run('UPDATE users SET password=?, temporary=1 WHERE id=?', passwordHash(password(input.password)), id);
     await run('DELETE FROM sessions WHERE userId=?', id);
