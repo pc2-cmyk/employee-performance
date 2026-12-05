@@ -1,3 +1,4 @@
+import { calendarPeriods, startOf, periodRange, taskFrequency, canPunchOn } from './periods.js';
 import React, { useEffect, useState } from 'react';
 import { calculateEntryScore } from './scoring.js';
 import './style.css';
@@ -12,29 +13,8 @@ const DEFAULT_TASKS = [
 ];
 
 const categories = ['Daily Task', 'Assign by BM Sir', 'LM Sir', 'Other'];
-const calendarPeriods = ['Daily', 'Weekly', 'Monthly', 'Yearly'];
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 const round = value => Number(value.toFixed(2));
-
-function startOf(period, end) {
-  if (period === 'Daily') return end;
-  if (period === 'Yearly') return end.slice(0, 4) + '-01-01';
-  if (period === 'Monthly') return end.slice(0, 7) + '-01';
-  const date = new Date(end + 'T00:00:00Z');
-  date.setUTCDate(date.getUTCDate() - (date.getUTCDay() + 6) % 7);
-  return date.toISOString().slice(0, 10);
-}
-
-function periodRange(period, date) {
-  if (!date) return ['', ''];
-  const from = startOf(period, date);
-  if (period === 'Daily') return [from, from];
-  const end = new Date(from + 'T00:00:00Z');
-  if (period === 'Weekly') end.setUTCDate(end.getUTCDate() + 6);
-  if (period === 'Monthly') end.setUTCMonth(end.getUTCMonth() + 1, 0);
-  if (period === 'Yearly') end.setUTCMonth(11, 31);
-  return [from, end.toISOString().slice(0, 10)];
-}
 
 async function api(path, method = 'GET', value) {
   const response = await fetch('/api/' + path, {
@@ -113,16 +93,18 @@ function EmployeeSelect({ people }) {
 
 function TaskForm({ people, person, task, refresh }) {
   const [category, setCategory] = useState(task?.taskType ?? 'Daily Task');
-  const daily = category === 'Daily Task';
-  const locked = task?.taskType === 'Daily Task' && !!task.updatedAt;
+  const [frequency, setFrequency] = useState(task?.repeatDaily || task?.repeatSource != null
+    ? taskFrequency(task) : task ? 'Once' : 'Daily');
+  const daily = category === 'Daily Task' || frequency !== 'Once';
+  const locked = !!task && !!taskFrequency(task) && !!task.updatedAt;
   return <Form className="grid-form" clear={!task} submit={task ? 'Save assignment' : 'Assign task'} action={async data => {
     await api(task ? 'tasks/' + task.id : 'tasks', task ? 'PATCH' : 'POST', {
       ...data, revision: task?.revision, userId: Number(data.userId), maxPoints: Number(data.maxPoints),
       allowedMins: Number(data.allowedMins), received: Number(data.received),
       ...(data.awardedMarks !== undefined && { awardedMarks: data.awardedMarks === '' ? null : Number(data.awardedMarks) }),
-      repeatDaily: data.repeatDaily === 'on'
+      ...(task?.repeatSource == null && { frequency })
     });
-    if (!task) setCategory('Daily Task');
+    if (!task) { setCategory('Daily Task'); setFrequency('Daily'); }
     refresh();
   }}>
     {!task && (person
@@ -134,6 +116,7 @@ function TaskForm({ people, person, task, refresh }) {
       const fields = event.currentTarget.form.elements;
       fields.taskName.value = template.name;
       setCategory(template.defaultType);
+      setFrequency(template.defaultType === 'Daily Task' ? 'Daily' : 'Once');
       fields.maxPoints.value = template.maxPoints;
       if (fields.allowedMins) fields.allowedMins.value = template.allowedMins;
     }}>
@@ -146,10 +129,10 @@ function TaskForm({ people, person, task, refresh }) {
       <Select label="Category" name="taskType" value={category} onChange={event => setCategory(event.target.value)}>
         {categories.map(item => <option key={item}>{item}</option>)}
       </Select>}
-    {daily && task?.repeatSource == null && <label>
-      <input type="checkbox" name="repeatDaily" defaultChecked={!task || !!task.repeatDaily} />
-      Repeat every day
-    </label>}
+    {task?.repeatSource == null && <Select label="Task frequency" value={frequency}
+      onChange={event => setFrequency(event.target.value)}>
+      {[...calendarPeriods, 'Once'].map(item => <option key={item}>{item}</option>)}
+    </Select>}
     <Input label="Points for full completion" name="maxPoints" type="number" min="0" step="any" defaultValue={task?.maxPoints ?? 20} />
     {daily ? <>
       <input type="hidden" name="received" value={task?.received ?? 0} />
@@ -198,7 +181,7 @@ function PeopleForms({ people, refresh }) {
 }
 
 function ProgressForm({ task, refresh }) {
-  const daily = task.taskType === 'Daily Task';
+  const daily = !!taskFrequency(task);
   const [punchStatus, setPunchStatus] = useState('Completed');
   return <Form className="grid-form" submit={daily ? 'Submit and lock punch' : 'Save progress'} action={async data => {
     await api('tasks/' + task.id + '/progress', 'PATCH', {
@@ -212,9 +195,9 @@ function ProgressForm({ task, refresh }) {
       {['Completed', 'Pending', 'On hold', 'Carried forward'].map(item => <option key={item}>{item}</option>)}
     </Select>}
     {daily && punchStatus === 'Carried forward' && <Input label="Carry forward to" name="carryDate" type="date" />}
-    {task.taskType === 'Daily Task' && <Input label="Received quantity for this date" name="received"
+    {!!taskFrequency(task) && <Input label="Received quantity for this date" name="received"
       type="number" min="0" step="any" defaultValue={task.received} />}
-    <Input label="Done quantity" name="done" type="number" min="0" max={task.taskType === 'Daily Task' ? undefined : task.received} step="any" defaultValue={task.done} />
+    <Input label="Done quantity" name="done" type="number" min="0" max={!!taskFrequency(task) ? undefined : task.received} step="any" defaultValue={task.done} />
     {!daily && <>
       <Input label="Actual minutes" name="actualMins" type="number" min="0" step="any" defaultValue={task.actualMins} />
       <Input label="Completion date (optional)" name="completionDate" type="date" required={false} min={task.taskDate} defaultValue={task.completionDate} />
@@ -226,7 +209,7 @@ function ProgressForm({ task, refresh }) {
 }
 
 function status(task) {
-  if (task.taskType === 'Daily Task') return task.updatedAt ? (task.punchStatus || 'Punch locked') : 'Pending punch';
+  if (!!taskFrequency(task)) return task.updatedAt ? (task.punchStatus || 'Punch locked') : 'Pending punch';
   if (!task.updatedAt) return 'Pending update';
   if (!task.received) return 'Excluded';
   return task.done >= task.received ? 'Completed' : 'In progress';
@@ -238,7 +221,7 @@ function summary(tasks, audits) {
   let updated = 0;
   for (const task of tasks) {
     if (task.updatedAt) updated++;
-    if (!task.updatedAt && (task.taskType === 'Daily Task' || task.awardedMarks == null)) continue;
+    if (!task.updatedAt && (!!taskFrequency(task) || task.awardedMarks == null)) continue;
     const score = calculateEntryScore(task);
     if (!score.excluded) max += task.maxPoints;
     earned += score.netPoints;
@@ -343,11 +326,11 @@ function TaskList({ data, admin, refresh }) {
     {!data.tasks.length && <p>No tasks in this period.</p>}
     {data.tasks.map(task => {
       const score = calculateEntryScore(task);
-      const daily = task.taskType === 'Daily Task';
+      const daily = !!taskFrequency(task);
       const scored = (!!task.updatedAt || (!daily && task.awardedMarks != null)) && task.maxPoints > 0;
       return <details className="task" key={task.id}>
         <summary>
-          <div><strong>{task.taskName}</strong><small>{task.taskDate} · {task.taskType}{admin && ' · ' + names.get(task.userId)}</small></div>
+          <div><strong>{task.taskName}</strong><small>{task.taskDate} · {taskFrequency(task) || task.taskType}{admin && ' · ' + names.get(task.userId)}</small></div>
           <span>{status(task)} · {scored && !score.excluded ? score.netPoints + ' / ' + task.maxPoints + ' pts' : '—'}</span>
         </summary>
         <div className="task-content">
@@ -358,11 +341,11 @@ function TaskList({ data, admin, refresh }) {
           {task.updatedAt && task.remarks && <p><strong>Remarks:</strong> {task.remarks}</p>}
           {task.carryDate && <p>Carried forward to {task.carryDate}</p>}
           {daily && task.updatedAt && <p>Submitted · Locked</p>}
-          {(!daily || (!admin && !task.updatedAt && task.taskDate === today())) && <>
-            <h3>{daily ? 'Daily punch' : 'Update progress'}</h3>
+          {(!daily || (!admin && !task.updatedAt && canPunchOn(task, today()))) && <>
+            <h3>{daily ? 'Submit task punch' : 'Update progress'}</h3>
             <ProgressForm key={'progress-' + task.revision} task={task} refresh={refresh} />
           </>}
-          {daily && !admin && !task.updatedAt && task.taskDate !== today() && <p>Punching is available on the task date (IST).</p>}
+          {daily && !admin && !task.updatedAt && !canPunchOn(task, today()) && <p>Punching is available during the task’s scheduled period (IST).</p>}
           {admin && <>
             <h3>{daily ? 'Edit assignment' : 'Edit assignment and marks'}</h3>
             <TaskForm key={'edit-' + task.revision} task={task} refresh={refresh} />
@@ -387,6 +370,7 @@ function DailyTaskHistory({ data, admin, refresh }) {
   if (!rows.length) return <p>No tasks or deductions in this period.</p>;
   return <section className="panel">
     <h2>Marks by date</h2>
+    <p className="muted">Use the Weekly, Monthly or Yearly filter to find tasks scheduled for that period.</p>
     <figure className="points-chart">
       <figcaption>Earned / total marks</figcaption>
       <ul>{[...rows].reverse().map(row => <li key={row.date}>
