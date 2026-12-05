@@ -391,6 +391,17 @@ async function api(req, res, url) {
     await run('DELETE FROM sessions WHERE userId=?', id);
     return send(res, {});
   }
+  const marking = /^\/api\/tasks\/(\d+)\/marks$/.exec(url.pathname);
+  if (req.method === 'PATCH' && marking) {
+    const input = await body(req);
+    const task = await one('SELECT id,maxPoints FROM tasks WHERE deleted=0 AND id=?', Number(marking[1]));
+    if (!task) fail(404, 'Task not found.');
+    const marks = input.awardedMarks === null ? null : number(input.awardedMarks, 'awarded marks', 0, task.maxPoints);
+    const result = await run('UPDATE tasks SET awardedMarks=?,revision=revision+1 WHERE deleted=0 AND id=? AND revision=?',
+      marks, task.id, number(input.revision, 'revision'));
+    if (!result.changes) fail(409, 'This task changed. Refresh before saving again.');
+    return send(res, {});
+  }
   const edit = /^\/api\/tasks\/(\d+)$/.exec(url.pathname);
   if (req.method === 'DELETE' && edit) {
     const input = await body(req);

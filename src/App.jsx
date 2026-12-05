@@ -472,6 +472,52 @@ function DailyTaskHistory({ data, admin, refresh }) {
   </section>;
 }
 
+function TaskMarks({ data, refresh }) {
+  const [employee, setEmployee] = useState('');
+  const [marking, setMarking] = useState('All tasks');
+  const [openTask, setOpenTask] = useState(null);
+  const names = new Map(data.people.map(person => [person.id, person.name]));
+  const tasks = data.tasks.filter(task =>
+    (!employee || String(task.userId) === employee) &&
+    (marking === 'All tasks' || (marking === 'Awaiting marks' ? task.awardedMarks == null : task.awardedMarks != null)));
+  return <section className="panel">
+    <h2>Task Marks</h2>
+    <div className="toolbar">
+      <Select label="Employee" value={employee} onChange={event => setEmployee(event.target.value)} required={false}>
+        <option value="">All employees</option>
+        {data.people.map(person => <option key={person.id} value={person.id}>{person.name}</option>)}
+      </Select>
+      <Select label="Marking status" value={marking} onChange={event => setMarking(event.target.value)}>
+        {['All tasks', 'Awaiting marks', 'Marked'].map(item => <option key={item}>{item}</option>)}
+      </Select>
+    </div>
+    {tasks.length ? <div className="table-wrap"><table className="task-tracker">
+      <thead><tr><th>Date</th><th>Employee</th><th>Task</th><th>Status</th><th>Remarks</th><th>Max marks</th><th>Awarded marks</th></tr></thead>
+      <tbody>{tasks.map(task => <Fragment key={task.id}>
+        <tr className="tracker-row">
+          <td>{task.taskDate}</td><td>{names.get(task.userId) || '—'}</td>
+          <td><button type="button" className="tracker-task" aria-expanded={openTask === task.id}
+            onClick={() => setOpenTask(openTask === task.id ? null : task.id)}>{task.taskName}</button></td>
+          <td>{status(task)}</td><td>{task.remarks || '—'}</td><td>{task.maxPoints}</td>
+          <td><Form key={task.revision} className="marks-form" submit="Save" action={async ({ marks }) => {
+            await api('tasks/' + task.id + '/marks', 'PATCH', {
+              awardedMarks: marks === '' ? null : Number(marks), revision: task.revision
+            });
+            refresh();
+          }}>
+            <input aria-label={'Awarded marks for ' + task.taskName} name="marks" type="number"
+              min="0" max={task.maxPoints} step="any" placeholder="Awaiting marks" defaultValue={task.awardedMarks ?? ''} />
+          </Form></td>
+        </tr>
+        {openTask === task.id && <tr><td colSpan={7}><div className="task-content">
+          <h3>Edit assignment</h3>
+          <TaskForm key={task.revision} task={task} refresh={refresh} />
+        </div></td></tr>}
+      </Fragment>)}</tbody>
+    </table></div> : <p>No tasks match these filters.</p>}
+  </section>;
+}
+
 function Dashboard({ user }) {
   const admin = user.role === 'Admin';
   const params = new URLSearchParams(admin ? location.search : '');
@@ -505,7 +551,7 @@ function Dashboard({ user }) {
   const personal = report && summary(report.tasks, report.audits);
   const doneCount = report?.tasks.filter(task => task.updatedAt && ['Done', 'Completed'].includes(status(task))).length;
 
-  const navigation = [['dashboard', 'Dashboard'], ['tasks', 'Master sheet'], ['assign', 'Add employee task'], ['people', 'Employees'], ['audits', 'Mistake deductions']];
+  const navigation = [['dashboard', 'Dashboard'], ['tasks', 'Master sheet'], ['marks', 'Task Marks'], ['assign', 'Add employee task'], ['people', 'Employees'], ['audits', 'Mistake deductions']];
   return <>
     <div className="section-heading page-title">
       <div><h1>{employee ? person?.name || 'Employee details' : admin ? 'Performance dashboard' : 'My work'}</h1>
@@ -565,6 +611,7 @@ function Dashboard({ user }) {
           </Form>
         </details>}
         {(!admin || employee) && <DailyTaskHistory data={report} admin={admin} refresh={refresh} />}
+        {admin && !employee && tab === 'marks' && <TaskMarks data={report} refresh={refresh} />}
         {admin && !employee && tab === 'tasks' && <TaskList data={report} admin={admin} refresh={refresh} />}
         {admin && !employee && tab === 'assign' && <section className="panel"><h2>Assign an individual task</h2>
           {report.people.length ? <TaskForm people={report.people} refresh={refresh} /> : <p>Create an employee account first.</p>}
