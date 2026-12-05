@@ -317,6 +317,21 @@ function DeleteTask({ task, refresh }) {
   </>;
 }
 
+function timeTaken(task) {
+  if (!task.updatedAt) return '—';
+  let minutes = task.actualMins;
+  if (task.shiftStart && task.shiftEnd) {
+    const toMinutes = (time) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
+    minutes = toMinutes(task.shiftEnd) - toMinutes(task.shiftStart);
+  } else if (!minutes) {
+    return '—';
+  }
+  if (minutes < 60) return `${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  const remaining = minutes % 60;
+  return remaining ? `${hours} hr ${remaining} min` : `${hours} hr`;
+}
+
 function TaskList({ data, admin, refresh }) {
   const [openTask, setOpenTask] = useState(null);
   const names = new Map(data.people.map(person => [person.id, person.name]));
@@ -329,7 +344,7 @@ function TaskList({ data, admin, refresh }) {
         <thead><tr>
           <th>Date</th><th>No.</th><th>Team member</th><th>Task / responsibility</th>
           <th>Week</th><th>Category</th><th>Frequency</th><th>Assigned by</th><th>Status</th>
-          <th>Earned / Max marks</th><th>From–To (IST)</th><th>Comments / notes</th>
+          <th>Earned / Max marks</th><th>From–To (IST)</th><th>Time taken</th><th>Comments / notes</th>
         </tr></thead>
         <tbody>{data.tasks.map((task, index) => {
           const score = calculateEntryScore(task);
@@ -351,11 +366,12 @@ function TaskList({ data, admin, refresh }) {
               <td className={state === 'Completed' ? 'tracker-done' : ''}>{state}</td>
               <td>{scored && !score.excluded ? score.netPoints : '—'} / {task.maxPoints}</td>
               <td>{task.shiftStart && task.shiftEnd ? task.shiftStart + '–' + task.shiftEnd : '—'}</td>
+              <td>{timeTaken(task)}</td>
               <td>{task.remarks || '—'}</td>
             </tr>
-            {expanded && <tr><td colSpan={12}><div className="task-content">
+            {expanded && <tr><td colSpan={13}><div className="task-content">
           {daily
-            ? <p>{task.updatedAt ? `Received ${task.received} · Completed ${task.done} · ${task.shiftStart || '—'}–${task.shiftEnd || '—'} IST` : `${task.maxPoints} points for full completion`}</p>
+            ? <p>{task.updatedAt ? `Received ${task.received} · Completed ${task.done} · ${task.shiftStart || '—'}–${task.shiftEnd || '—'} IST · Time taken ${timeTaken(task)}` : `${task.maxPoints} points for full completion`}</p>
             : <p>Received {task.received} · Done {task.done} · Actual {task.actualMins} min · Allowed {task.allowedMins} min · Max {task.maxPoints} pts</p>}
           {scored && <ol>{score.steps.map(step => <li key={step}>{step.replace(/^\d+\. /, '')}</li>)}</ol>}
           {task.updatedAt && task.remarks && <p><strong>Remarks:</strong> {task.remarks}</p>}
