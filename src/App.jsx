@@ -613,6 +613,38 @@ function DailyTaskHistory({ data, admin, refresh }) {
   </section>;
 }
 
+function AssignmentMarks({ data, refresh }) {
+  const [employee, setEmployee] = useState('');
+  const names = new Map(data.people.map(person => [person.id, person.name]));
+  const tasks = (data.markAssignments ?? []).filter(task => !employee || String(task.userId) === employee);
+  return <section className="panel">
+    <h2>Task Marks</h2>
+    <p className="muted">Set marks once per assignment. The app awards these marks when the employee completes a task.</p>
+    <div className="toolbar">
+      <Select label="Employee" value={employee} onChange={event => setEmployee(event.target.value)} required={false}>
+        <option value="">All employees</option>
+        {data.people.map(person => <option key={person.id} value={person.id}>{person.name}</option>)}
+      </Select>
+    </div>
+    {tasks.length ? <div className="table-wrap"><table>
+      <thead><tr><th>Employee</th><th>Task</th><th>Frequency</th><th>Max marks</th><th>Default marks on completion</th></tr></thead>
+      <tbody>{tasks.map(task => <tr key={task.id}>
+        <td>{names.get(task.userId)}</td><td>{task.taskName}</td>
+        <td>{displayedFrequency(task)}</td><td>{task.maxPoints}</td>
+        <td><Form key={task.revision} className="marks-form" submit="Save" action={async ({ marks }) => {
+          await api('tasks/' + task.id + '/default-marks', 'PATCH', {
+            defaultMarks: marks === '' ? null : Number(marks), revision: task.revision
+          });
+          refresh();
+        }}>
+          <input aria-label={'Default marks for ' + task.taskName} name="marks" type="number"
+            min="0" max={task.maxPoints} step="any" placeholder="Not set" defaultValue={task.defaultMarks ?? ''} />
+        </Form></td>
+      </tr>)}</tbody>
+    </table></div> : <p>No assignments found.</p>}
+  </section>;
+}
+
 function TaskMarks({ data, refresh }) {
   const [employee, setEmployee] = useState('');
   const [marking, setMarking] = useState('All tasks');
@@ -622,7 +654,7 @@ function TaskMarks({ data, refresh }) {
     (!employee || String(task.userId) === employee) &&
     (marking === 'All tasks' || (marking === 'Awaiting marks' ? task.awardedMarks == null : task.awardedMarks != null)));
   return <section className="panel">
-    <h2>Task Marks</h2>
+    <h2>Detailed Report</h2>
     <details className="task-content">
       <summary>Add employee task</summary>
       <TaskForm key={employee} people={data.people}
@@ -714,7 +746,7 @@ function Dashboard({ user, personalView }) {
   const [version, setVersion] = useState(0);
   const [tab, setTab] = useState('dashboard');
   const refresh = () => setVersion(value => value + 1);
-  const query = new URLSearchParams({ from, to, ...(employee && { employee }), ...(personalView && { view: 'mine' }), ...(admin && tab === 'assign' && { schedules: '1' }) }).toString();
+  const query = new URLSearchParams({ from, to, ...(employee && { employee }), ...(personalView && { view: 'mine' }), ...(admin && tab === 'assign' && { schedules: '1' }), ...(admin && tab === 'marks' && { markAssignments: '1' }) }).toString();
 
   useEffect(() => {
     if (!from || !to || from > to) return;
@@ -738,7 +770,7 @@ function Dashboard({ user, personalView }) {
   const personal = performance && summary(performance.tasks, performance.audits);
   const doneCount = report?.tasks.filter(task => task.updatedAt && ['Done', 'Completed'].includes(status(task))).length;
 
-  const navigation = [['dashboard', 'Dashboard'], ['tasks', 'Master sheet'], ['marks', 'Task Marks'], ['assign', 'Add employee task'], ['people', 'Employees'], ['audits', 'Mistake deductions'], ['holidays', 'Holidays']];
+  const navigation = [['dashboard', 'Dashboard'], ['tasks', 'Master sheet'], ['marks', 'Task Marks'], ['detail', 'Detailed Report'], ['assign', 'Add employee task'], ['people', 'Employees'], ['audits', 'Mistake deductions'], ['holidays', 'Holidays']];
   const overview = admin && !employee && tab === 'dashboard';
   return <div className={overview ? 'dashboard-overview' : undefined}>
     <div className="section-heading page-title">
@@ -796,7 +828,8 @@ function Dashboard({ user, personalView }) {
         </details>}
         {!admin && <FillTask tasks={report.activeTasks ?? report.tasks} refresh={refresh} />}
         {(!admin || employee) && <DailyTaskHistory data={performance} admin={admin} refresh={refresh} />}
-        {admin && !employee && tab === 'marks' && <TaskMarks data={report} refresh={refresh} />}
+        {admin && !employee && tab === 'marks' && <AssignmentMarks data={report} refresh={refresh} />}
+        {admin && !employee && tab === 'detail' && <TaskMarks data={report} refresh={refresh} />}
         {admin && !employee && tab === 'tasks' && <TaskList data={report} admin={admin} refresh={refresh} />}
         {admin && !employee && tab === 'assign' && <>
           <section className="panel"><h2>Assign an individual task</h2>
