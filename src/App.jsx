@@ -265,10 +265,10 @@ function FillTask({ tasks, refresh }) {
       </Select>
       {task && <>
       <Input label="From date (IST)" name="workStartDate" type="date" min={task?.taskDate} max={today()} defaultValue={today()} />
-      <Input label="From time (IST)" name="shiftStart" type="time" />
+      <Input label="From time (IST, optional)" name="shiftStart" type="time" required={false} />
       <Input label="Till date (IST)" name="completionDate" type="date" min={task?.taskDate} max={today()} defaultValue={today()} />
       <div>
-        <Input label="Till time (IST)" name="shiftEnd" type="time" />
+        <Input label="Till time (IST, optional)" name="shiftEnd" type="time" required={false} />
         <button type="button" className="secondary" onClick={event => {
           const { completionDate, shiftEnd } = event.currentTarget.form.elements;
           const now = new Date();
@@ -463,7 +463,7 @@ function DeleteTask({ task, refresh }) {
 }
 
 function timeTaken(task) {
-  if (!task.updatedAt) return '—';
+  if (!task.updatedAt || (!task.shiftStart && !task.shiftEnd && !task.actualMins)) return '—';
   let minutes = task.actualMins;
   if (!task.workStartDate && task.shiftStart && task.shiftEnd) {
     const toMinutes = (time) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));

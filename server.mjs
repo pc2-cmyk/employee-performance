@@ -505,7 +505,10 @@ async function api(req, res, url) {
     const clock = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(now);
     const fromTime = startDate + 'T' + start;
     const tillTime = completion + 'T' + end;
-    if (simple && (!start || !end || startDate < task.taskDate || fromTime >= tillTime)) fail(400, 'Enter a valid From and Till date and time.');
+    if (simple && (startDate < task.taskDate || startDate > completion)) fail(400, 'Enter valid From and Till dates.');
+    if (simple && (start || end) && (!start || !end || fromTime >= tillTime)) {
+      fail(400, 'Enter both times with Till after From, or leave both blank.');
+    }
     if (!simple && tracked && (done > 0 || start || end) && (!start || !end || start >= end)) fail(400, 'Enter a work start and a later work end.');
     if (!simple && start && end && start > end) fail(400, 'Work end must be on or after work start.');
     if (tracked && tillTime > today + 'T' + clock) fail(400, 'Till date and time cannot be in the future (IST).');
