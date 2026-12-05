@@ -404,6 +404,10 @@ function timeTaken(task) {
   return remaining ? `${hours} hr ${remaining} min` : `${hours} hr`;
 }
 
+function displayedFrequency(task) {
+  return (task.repeatDaily || task.repeatSource != null) ? taskFrequency(task) || 'Once' : 'Once';
+}
+
 function TaskList({ data, admin, refresh }) {
   const [openTask, setOpenTask] = useState(null);
   const names = new Map(data.people.map(person => [person.id, person.name]));
@@ -432,7 +436,7 @@ function TaskList({ data, admin, refresh }) {
               <td><button type="button" className="tracker-task" aria-expanded={expanded}
                 onClick={() => setOpenTask(expanded ? null : task.id)}>{task.taskName}</button></td>
               <td>{week}</td><td>{task.taskType}</td>
-              <td>{task.repeatDaily || task.repeatSource != null ? taskFrequency(task) : 'Once'}</td>
+              <td>{displayedFrequency(task)}</td>
               <td>{task.assignedBy || '—'}</td>
               <td className={state === 'Done' || state === 'Completed' ? 'tracker-done' : ''}>{state}</td>
               <td>{score.marked ? score.netPoints : 'Awaiting marks'} / {task.maxPoints}</td>
@@ -476,6 +480,10 @@ function TaskList({ data, admin, refresh }) {
 
 function EmployeeTaskBreakdown({ data, refresh }) {
   const [expanded, setExpanded] = useState(null);
+  const [frequency, setFrequency] = useState('All');
+  const frequencies = [...calendarPeriods, 'Once'];
+  const currentDate = today();
+  const holiday = data.holidays?.some(item => item.holidayDate === currentDate);
   const byEmployee = new Map(data.people.map(person => [person.id, { tasks: [], audits: [] }]));
   for (const task of data.tasks) byEmployee.get(task.userId)?.tasks.push(task);
   for (const audit of data.audits) byEmployee.get(audit.userId)?.audits.push(audit);
@@ -487,15 +495,38 @@ function EmployeeTaskBreakdown({ data, refresh }) {
       const entries = byEmployee.get(person.id);
       const scores = summary(entries.tasks, entries.audits);
       const open = expanded === person.id;
+      const counts = new Map(frequencies.map(item => [item, 0]));
+      for (const task of entries.tasks) {
+        const key = displayedFrequency(task);
+        if (counts.has(key)) counts.set(key, counts.get(key) + 1);
+      }
+      const openToday = entries.tasks.filter(task =>
+        !task.updatedAt && canPunchOn(task, currentDate) &&
+        !(holiday && taskFrequency(task) === 'Daily'));
+      const listedTasks = entries.tasks.filter(task =>
+        frequency === 'All' || displayedFrequency(task) === frequency);
       return <details className="task" key={person.id} open={open}>
         <summary onClick={event => {
           event.preventDefault();
           setExpanded(open ? null : person.id);
+          setFrequency('All');
         }}>
-          <strong>{person.name}</strong>
-          <span>{entries.tasks.length} tasks · {scores.net} / {scores.total} pts</span>
+          <div>
+            <strong>{person.name}</strong>
+            <small>{frequencies.map(item => item + ' ' + counts.get(item)).join(' · ')}</small>
+          </div>
+          <span>{entries.tasks.length} tasks · {openToday.length} open today · {scores.net} / {scores.total} pts</span>
         </summary>
-        {open && <TaskList data={{ people: [person], tasks: entries.tasks }} admin refresh={refresh} />}
+        {open && <>
+          {openToday.length > 0 && <p><strong>Open today:</strong> {openToday.map(task => task.taskName).join(', ')}</p>}
+          <div className="toolbar">
+            <Select label="Task frequency" value={frequency} onChange={event => setFrequency(event.target.value)}>
+              <option value="All">All frequencies</option>
+              {frequencies.map(item => <option key={item}>{item}</option>)}
+            </Select>
+          </div>
+          <TaskList data={{ people: [person], tasks: listedTasks }} admin refresh={refresh} />
+        </>}
       </details>;
     })}
     {!data.people.length && <p>No employees yet.</p>}
