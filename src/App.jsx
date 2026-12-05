@@ -213,9 +213,9 @@ function FillTask({ tasks, refresh }) {
   const [punchStatus, setPunchStatus] = useState('Completed');
   const available = tasks.filter(item => !item.updatedAt && canPunchOn(item, today()));
   const task = available.find(item => String(item.id) === selected);
-  const checklist = tasks.filter(item => item.taskDate === today() || available.includes(item));
+  const checklist = tasks;
   return <section className="panel">
-    <h2>Fill task</h2>
+    <h2>My assigned tasks</h2>
     {checklist.length > 0 && <ul className="task-checklist">
       {checklist.map(item => <li key={item.id}>
         <button type="button" className="secondary" aria-pressed={String(item.id) === selected}
@@ -247,7 +247,7 @@ function FillTask({ tasks, refresh }) {
       {punchStatus === 'Carried forward' && <Input label="Carry forward to" name="carryDate" type="date" />}
       <Input label="Remarks" name="remarks" maxLength={2000} required={punchStatus !== 'Completed'} />
       </>}
-    </Form> : <p>No tasks available to fill in this period.</p>}
+    </Form> : <p>No assigned tasks are waiting to be filled.</p>}
   </section>;
 }
 
@@ -598,18 +598,7 @@ function Dashboard({ user }) {
           <summary>Add task for {person.name}</summary>
           <TaskForm person={person} refresh={refresh} />
         </details>}
-        {!admin && <FillTask tasks={report.tasks} refresh={refresh} />}
-        {!admin && <details className="panel">
-          <summary>Add my task</summary>
-          <Form className="grid-form" submit="Add task for today" clear action={async data => {
-            await api('my-tasks', 'POST', data);
-            setReferenceDate(today());
-            setPeriod('Daily');
-            refresh();
-          }}>
-            <Input label="Task name" name="taskName" maxLength={200} />
-          </Form>
-        </details>}
+        {!admin && <FillTask tasks={report.activeTasks ?? report.tasks} refresh={refresh} />}
         {(!admin || employee) && <DailyTaskHistory data={report} admin={admin} refresh={refresh} />}
         {admin && !employee && tab === 'marks' && <TaskMarks data={report} refresh={refresh} />}
         {admin && !employee && tab === 'tasks' && <TaskList data={report} admin={admin} refresh={refresh} />}

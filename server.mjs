@@ -278,6 +278,9 @@ async function api(req, res, url) {
   }
   if (user.temporary) fail(403, 'Change your temporary password first.');
   const admin = user.role === 'Admin';
+  // Earlier self-added rows stored the employee name as their assigner.
+  const assigned = admin ? '' : " AND (assignedBy IS NULL OR assignedBy<>? OR EXISTS (SELECT 1 FROM users WHERE role='Admin' AND name=?))";
+  const assignerArgs = admin ? [] : [user.name, user.name];
   if (route === 'GET /api/data') {
     const from = date(url.searchParams.get('from'));
     const to = date(url.searchParams.get('to'));
@@ -291,7 +294,7 @@ async function api(req, res, url) {
     const cutoff = to < today ? to : today;
     const repeatScope = owner === null ? [] : [owner];
     const first = await one('SELECT MIN(COALESCE(repeatFrom, taskDate)) AS first FROM tasks WHERE repeatDaily=1 AND deleted=0' + scope, ...repeatScope);
-    if (first.first && first.first <= cutoff) {
+    if (first.first && first.first <= (admin ? cutoff : today)) {
       const start = from > first.first ? from : first.first;
       for (const cadence of calendarPeriods) {
         let day = startOf(cadence, start);
@@ -301,6 +304,10 @@ async function api(req, res, url) {
           const next = new Date(periodRange(cadence, day)[1] + 'T00:00:00Z');
           next.setUTCDate(next.getUTCDate() + 1);
           day = next.toISOString().slice(0, 10);
+        }
+        if (!admin) {
+          const currentStart = startOf(cadence, today);
+          if (!dates.includes(currentStart)) dates.push(currentStart);
         }
         for (let offset = 0; offset < dates.length; offset += 90) {
           const batch = dates.slice(offset, offset + 90);
@@ -314,26 +321,26 @@ async function api(req, res, url) {
         }
       }
     }
+    const carryScope = admin ? 'carryDate BETWEEN ? AND ?' : '(carryDate BETWEEN ? AND ? OR carryDate=?)';
+    const carryArgs = admin ? args : [from, to, today, owner];
     await run(`INSERT INTO tasks(userId,taskDate,taskType,taskName,maxPoints,allowedMins,received,carrySource,assignedBy)
       SELECT userId,carryDate,taskType,taskName,maxPoints,allowedMins,0,id,assignedBy FROM tasks
-      WHERE deleted=0 AND carryDate BETWEEN ? AND ?${scope}
-      ON CONFLICT(carrySource) DO NOTHING`, ...args);
+      WHERE deleted=0 AND ${carryScope}${scope}${assigned}
+      ON CONFLICT(carrySource) DO NOTHING`, ...carryArgs, ...assignerArgs);
+    const activeTasks = admin ? [] : (await all(
+      'SELECT * FROM tasks WHERE deleted=0 AND taskDate BETWEEN ? AND ? AND userId=?' + assigned +
+      ' ORDER BY taskDate DESC,id DESC', startOf('Yearly', today), today, owner, ...assignerArgs
+    )).filter(task => task.taskDate === today || (task.cadence && canPunchOn(task, today)));
     return send(res, {
       people: admin ? await all("SELECT id,name,email FROM users WHERE role='Employee' ORDER BY name,email") : [profile(user)],
-      tasks: await all('SELECT * FROM tasks WHERE deleted=0 AND taskDate BETWEEN ? AND ?' + scope + ' ORDER BY taskDate DESC,id DESC', ...args),
+      activeTasks,
+      tasks: await all('SELECT * FROM tasks WHERE deleted=0 AND taskDate BETWEEN ? AND ?' + scope + assigned + ' ORDER BY taskDate DESC,id DESC', ...args, ...assignerArgs),
       audits: await all('SELECT * FROM audits WHERE auditDate BETWEEN ? AND ?' + scope + ' ORDER BY auditDate DESC,id DESC', ...args)
     });
   }
-  if (route === 'POST /api/my-tasks') {
-    const input = await body(req);
-    await run(`INSERT INTO tasks(userId,taskDate,taskType,taskName,maxPoints,allowedMins,received,assignedBy)
-      VALUES(?,?,'Daily Task',?,0,60,0,?)`,
-      user.id, indiaDate(new Date()), label(input.taskName, 'task name', 200), user.name);
-    return send(res, {}, 201);
-  }
   const progress = /^\/api\/tasks\/(\d+)\/progress$/.exec(url.pathname);
   if (req.method === 'PATCH' && progress) {
-    const task = await one('SELECT * FROM tasks WHERE deleted=0 AND id=?', Number(progress[1]));
+    const task = await one('SELECT * FROM tasks WHERE deleted=0 AND id=?' + assigned, Number(progress[1]), ...assignerArgs);
     if (!task || (!admin && task.userId !== user.id)) fail(404, 'Task not found.');
     const input = await body(req);
     const simple = input.workStartDate !== undefined;
