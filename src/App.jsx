@@ -237,9 +237,21 @@ function FillTask({ tasks, refresh }) {
       </Select>
       {task && <>
       <Input label="From date (IST)" name="workStartDate" type="date" min={task?.taskDate} max={today()} defaultValue={today()} />
-      <Input label="From time" name="shiftStart" type="time" />
+      <Input label="From time (IST)" name="shiftStart" type="time" />
       <Input label="Till date (IST)" name="completionDate" type="date" min={task?.taskDate} max={today()} defaultValue={today()} />
-      <Input label="Till time" name="shiftEnd" type="time" />
+      <div>
+        <Input label="Till time (IST)" name="shiftEnd" type="time" />
+        <button type="button" className="secondary" onClick={event => {
+          const { completionDate, shiftEnd } = event.currentTarget.form.elements;
+          const now = new Date();
+          completionDate.value = new Intl.DateTimeFormat('en-CA', {
+            timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit'
+          }).format(now);
+          shiftEnd.value = new Intl.DateTimeFormat('en-GB', {
+            timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+          }).format(now);
+        }}>Use current IST time</button>
+      </div>
       <Select label="Status" name="punchStatus" value={punchStatus} onChange={event => setPunchStatus(event.target.value)}>
         <option value="Completed">Done</option><option>Pending</option>
         <option value="On hold">Hold</option><option value="Carried forward">Carry forward</option>
