@@ -298,11 +298,23 @@ function Reports({ data, from, to }) {
   const rankedRows = [...rows].sort((a, b) =>
     (b.percent ?? -1) - (a.percent ?? -1) || a.name.localeCompare(b.name));
 
-  return <section className="panel">
-    <h2>Team performance</h2>
-    <p className="muted">Earned marks are based on Admin marking. Updates shows how many assigned tasks were filled.</p>
+  const submitted = rows.reduce((total, row) => total + row.updated, 0);
+  const scored = rows.filter(row => row.percent !== null);
+  const eligibleMarks = scored.reduce((total, row) => total + row.max, 0);
+  const earnedMarks = scored.reduce((total, row) => total + row.net, 0);
+
+  return <div className="dashboard-report">
+    <dl className="dashboard-kpis">
+      <div><dt>Team performance</dt><dd>{pct(eligibleMarks ? round(earnedMarks / eligibleMarks * 100) : null)}</dd>
+        <small>{round(earnedMarks)} / {round(eligibleMarks)} net points</small></div>
+      <div><dt>Tasks submitted</dt><dd>{submitted}</dd>
+        <small>Of {data.tasks.length} assigned in this period</small></div>
+      <div><dt>Employees marked</dt><dd>{scored.length}</dd>
+        <small>Of {rows.length} employees</small></div>
+    </dl>
     <figure className="points-chart">
-      <figcaption>Employee performance · Highest to lowest</figcaption>
+      <figcaption>Employee performance</figcaption>
+      <p className="muted">Highest to lowest by performance percentage</p>
       <ul>
         {rankedRows.map(row => <li key={row.id}>
           <span>{row.name}</span>
@@ -314,15 +326,18 @@ function Reports({ data, from, to }) {
         </li>)}
       </ul>
     </figure>
-    <div className="table-wrap"><table>
+    <section className="panel dashboard-details">
+      <h2>Employee breakdown</h2>
+      <div className="table-wrap"><table>
       <thead><tr><th>Employee</th><th>Updates</th><th>Net / Max</th><th>Audit deduction</th><th>Performance</th></tr></thead>
       <tbody>{rows.map(row => <tr key={row.id}>
         <td><a href={'?' + new URLSearchParams({ employee: row.id, from, to })} target="_blank" rel="noopener">{row.name} ↗</a><small>{row.email}</small></td>
         <td>{row.updated} / {row.count}</td><td>{row.net} / {row.max}</td><td>{row.deduction}</td>
         <td className="performance"><PerformanceGauge percent={row.percent} label={row.name + ' performance'} /></td>
       </tr>)}</tbody>
-    </table></div>
-  </section>;
+      </table></div>
+    </section>
+  </div>;
 }
 
 function exportCsv(tasks, people) {
@@ -608,14 +623,15 @@ function Dashboard({ user }) {
   const doneCount = report?.tasks.filter(task => task.updatedAt && ['Done', 'Completed'].includes(status(task))).length;
 
   const navigation = [['dashboard', 'Dashboard'], ['tasks', 'Master sheet'], ['marks', 'Task Marks'], ['assign', 'Add employee task'], ['people', 'Employees'], ['audits', 'Mistake deductions'], ['holidays', 'Holidays']];
-  return <>
+  const overview = admin && !employee && tab === 'dashboard';
+  return <div className={overview ? 'dashboard-overview' : undefined}>
     <div className="section-heading page-title">
       <div><h1>{employee ? person?.name || 'Employee details' : admin ? 'Performance dashboard' : 'My work'}</h1>
       <p className="muted">Shift 10:00 AM–6:30 PM IST</p></div>
       {employee && <a href="./">Back to dashboard</a>}
     </div>
     {admin && !employee && <nav aria-label="Admin sections">{navigation.map(([id, name]) =>
-      <button key={id} className={tab === id ? '' : 'secondary'} onClick={() => setTab(id)}>{name}</button>
+      <button key={id} aria-current={tab === id ? 'page' : undefined} className={tab === id ? '' : 'secondary'} onClick={() => setTab(id)}>{name}</button>
     )}</nav>}
     <section className="toolbar panel" aria-label="Date filters">
       <Select label="Period" value={period} onChange={event => {
@@ -685,7 +701,7 @@ function Dashboard({ user }) {
           </li>)}</ul> : <p>No audit deductions in this period.</p>}
         </section>}
       </>}
-  </>;
+  </div>;
 }
 
 export default function App() {
