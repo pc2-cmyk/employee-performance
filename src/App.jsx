@@ -300,6 +300,23 @@ function PerformanceGauge({ percent, label }) {
   </div>;
 }
 
+function ScoreCheck({ data, from, to }) {
+  const names = new Map(data.people.map(person => [person.id, person.name]));
+  const unscored = data.tasks.filter(task => task.updatedAt && task.awardedMarks == null);
+  const missing = unscored.filter(task => ['Done', 'Completed'].includes(status(task)));
+  return <details className="panel">
+    <summary><strong>Score Check</strong> · {missing.length} completed without marks · {unscored.length - missing.length} incomplete without marks</summary>
+    {unscored.length > 0 && <div className="table-wrap"><table>
+      <thead><tr><th>Employee</th><th>Date</th><th>Task</th><th>Check</th></tr></thead>
+      <tbody>{unscored.map(task => <tr key={task.id}>
+        <td><a href={'?' + new URLSearchParams({ employee: task.userId, from, to })}>{names.get(task.userId)}</a></td>
+        <td>{task.taskDate}</td><td>{task.taskName}</td>
+        <td>{['Done', 'Completed'].includes(status(task)) ? 'Missing marks · Check Detailed Report' : status(task)}</td>
+      </tr>)}</tbody>
+    </table></div>}
+  </details>;
+}
+
 function Reports({ data, from, to }) {
   if (!data.people.length) return <p>Create an employee account to begin.</p>;
   const grouped = new Map(data.people.map(person => [person.id, { person, tasks: [], audits: [] }]));
@@ -638,7 +655,7 @@ function AssignmentMarks({ data, refresh }) {
           refresh();
         }}>
           <input aria-label={'Default marks for ' + task.taskName} name="marks" type="number"
-            min="0" max={task.maxPoints} step="any" placeholder="Not set" defaultValue={task.defaultMarks ?? ''} />
+            min="0" max={task.maxPoints} step="any" placeholder="Uses max marks" defaultValue={task.defaultMarks ?? ''} />
         </Form></td>
       </tr>)}</tbody>
     </table></div> : <p>No assignments found.</p>}
@@ -802,7 +819,10 @@ function Dashboard({ user, personalView }) {
     </section>
     {(!from || !to || from > to) ? <p role="alert">Select a valid date range.</p> : !report ?
       <p role={state.query === query && state.error ? 'alert' : 'status'}>{(state.query === query && state.error) || 'Loading performance…'}</p> : <>
-        {admin && !employee && tab === 'dashboard' && <Reports data={performance} from={from} to={to} />}
+        {admin && !employee && tab === 'dashboard' && <>
+          <Reports data={performance} from={from} to={to} />
+          <ScoreCheck data={performance} from={from} to={to} />
+        </>}
         {(!admin || employee) && <section className="panel">
           <h2>Performance for selected dates</h2>
           <dl className="metrics">

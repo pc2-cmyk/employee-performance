@@ -73,6 +73,20 @@ const restoreAtulSchedule = `
 `;
 const claimAtulMigration = "INSERT INTO app_migrations(name) VALUES('restore_atul_daily_schedule') ON CONFLICT(name) DO NOTHING";
 
+const claimScoreRepair = "INSERT INTO app_migrations(name) VALUES('repair_missing_completion_marks') ON CONFLICT(name) DO NOTHING";
+const repairCompletionMarks = `
+  UPDATE tasks AS entry
+  SET awardedMarks=COALESCE((
+    SELECT CASE WHEN COALESCE(root.defaultMarks, prior.defaultMarks)>entry.maxPoints THEN entry.maxPoints
+      ELSE COALESCE(root.defaultMarks, prior.defaultMarks) END
+    FROM tasks AS prior LEFT JOIN tasks AS root ON root.id=prior.repeatSource
+    WHERE prior.id=COALESCE(entry.repeatSource,entry.carrySource,entry.id)
+  ),entry.maxPoints),revision=revision+1
+  WHERE entry.deleted=0 AND entry.updatedAt IS NOT NULL AND entry.awardedMarks IS NULL
+    AND (entry.punchStatus='Completed' OR
+      (entry.punchStatus IS NULL AND entry.received>0 AND entry.done>=entry.received))
+`;
+
 async function connect() {
   if (connectionString) {
     const { Pool } = await import('pg');
@@ -106,6 +120,7 @@ async function connect() {
       await client.query('CREATE UNIQUE INDEX IF NOT EXISTS tasks_carry_source ON gms.tasks(carrySource)');
       await client.query('CREATE UNIQUE INDEX IF NOT EXISTS tasks_repeat_date ON gms.tasks(repeatSource, taskDate)');
       if ((await client.query(claimAtulMigration)).rowCount) await client.query(restoreAtulSchedule);
+      if ((await client.query(claimScoreRepair)).rowCount) await client.query(repairCompletionMarks);
       await client.query('COMMIT');
     } catch (error) {
       await client.query('ROLLBACK');
@@ -159,6 +174,7 @@ async function connect() {
   db.exec('BEGIN IMMEDIATE');
   try {
     if (db.prepare(claimAtulMigration).run().changes) db.exec(restoreAtulSchedule);
+    if (db.prepare(claimScoreRepair).run().changes) db.exec(repairCompletionMarks);
     db.exec('COMMIT');
   } catch (error) {
     db.exec('ROLLBACK');
@@ -481,8 +497,8 @@ async function api(req, res, url) {
       : (await one(`SELECT COALESCE(root.defaultMarks, prior.defaultMarks) AS defaultMarks
           FROM tasks AS prior LEFT JOIN tasks AS root ON root.id=prior.repeatSource
           WHERE prior.id=?`, task.repeatSource ?? task.carrySource))?.defaultMarks;
-    const awardedMarks = task.awardedMarks ?? (punchStatus === 'Completed' && defaultMarks != null
-      ? Math.min(defaultMarks, task.maxPoints) : null);
+    const awardedMarks = task.awardedMarks ?? (done >= received && (punchStatus === 'Completed' || (!tracked && received > 0))
+      ? Math.min(defaultMarks ?? task.maxPoints, task.maxPoints) : null);
     const result = await run(`UPDATE tasks SET received=?,done=?,actualMins=?,remarks=?,completionDate=?,shiftStart=?,shiftEnd=?,updatedAt=?,
       dailyPunch=?,awardedMarks=?,punchStatus=?,carryDate=?,workStartDate=?,revision=revision+1 WHERE id=? AND revision=? AND NOT EXISTS (
       SELECT 1 FROM tasks AS source WHERE source.id=COALESCE(tasks.repeatSource,tasks.id) AND source.permanentCompletedOn IS NOT NULL
