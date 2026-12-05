@@ -252,6 +252,7 @@ function FillTask({ tasks, refresh }) {
 }
 
 function status(task) {
+  if (task.missed) return task.remarks ? 'Missed · Reason submitted' : 'Missed · Reason required';
   if (task.punchStatus === 'Completed') return 'Done';
   if (task.punchStatus || taskFrequency(task)) return task.updatedAt ? (task.punchStatus || 'Punch locked') : 'Pending punch';
   if (!task.updatedAt) return 'Pending update';
@@ -309,7 +310,7 @@ function Reports({ data, from, to }) {
         <small>{round(earnedMarks)} / {round(eligibleMarks)} net points</small></div>
       <div><dt>Tasks submitted</dt><dd>{submitted}</dd>
         <small>Of {data.tasks.length} assigned in this period</small></div>
-      <div><dt>Employees marked</dt><dd>{scored.length}</dd>
+      <div><dt>Employees with scores</dt><dd>{scored.length}</dd>
         <small>Of {rows.length} employees</small></div>
     </dl>
     <figure className="points-chart">
@@ -447,7 +448,13 @@ function TaskList({ data, admin, refresh }) {
             ? <p>{task.updatedAt ? `Received ${task.received} · Completed ${task.done} · ${task.shiftStart || '—'}–${task.shiftEnd || '—'} IST · Time taken ${timeTaken(task)}` : `${task.maxPoints} maximum marks`}</p>
             : <p>Received {task.received} · Done {task.done} · Actual {task.actualMins} min · Allowed {task.allowedMins} min · Max {task.maxPoints} pts</p>}
           {score.marked && <ol>{score.steps.map(step => <li key={step}>{step.replace(/^\d+\. /, '')}</li>)}</ol>}
-          {task.updatedAt && task.remarks && <p><strong>Remarks:</strong> {task.remarks}</p>}
+          {(task.updatedAt || task.missed) && task.remarks && <p><strong>Remarks:</strong> {task.remarks}</p>}
+          {!admin && task.missed && <Form key={task.revision} submit="Save reason" action={async ({ reason }) => {
+            await api('tasks/' + task.id + '/missed-reason', 'PATCH', { reason, revision: task.revision });
+            refresh();
+          }}>
+            <Input name="reason" label="Reason for missing this task" maxLength={2000} defaultValue={task.remarks} />
+          </Form>}
           {task.carryDate && <p>Carried forward to {task.carryDate}</p>}
           {daily && task.updatedAt && <p>Submitted · Locked</p>}
           {admin && !daily && !task.punchStatus && <>
@@ -672,10 +679,10 @@ function Dashboard({ user }) {
         </details>}
         {!admin && holidayDates.has(today()) && <p className="panel">
           Today is a holiday · {report.holidays.find(holiday => holiday.holidayDate === today())?.name}.
-          Daily tasks left unsubmitted will be excluded from performance.
+          Unsubmitted daily tasks are skipped and excluded from performance.
         </p>}
         {!admin && <FillTask tasks={report.activeTasks ?? report.tasks} refresh={refresh} />}
-        {(!admin || employee) && <DailyTaskHistory data={report} admin={admin} refresh={refresh} />}
+        {(!admin || employee) && <DailyTaskHistory data={performance} admin={admin} refresh={refresh} />}
         {admin && !employee && tab === 'marks' && <TaskMarks data={report} refresh={refresh} />}
         {admin && !employee && tab === 'tasks' && <TaskList data={report} admin={admin} refresh={refresh} />}
         {admin && !employee && tab === 'assign' && <section className="panel"><h2>Assign an individual task</h2>

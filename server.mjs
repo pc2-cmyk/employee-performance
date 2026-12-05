@@ -28,6 +28,7 @@ const schema = `
     id INTEGER PRIMARY KEY, userId INTEGER NOT NULL REFERENCES users(id),
     auditDate TEXT NOT NULL, cycle TEXT NOT NULL, description TEXT NOT NULL, penaltyPoints REAL NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS app_migrations (name TEXT PRIMARY KEY);
   CREATE TABLE IF NOT EXISTS holidays (
     holidayDate TEXT PRIMARY KEY, name TEXT NOT NULL
   );
@@ -41,6 +42,30 @@ const taskFields = [
   'actualMins', 'completionDate', 'shiftStart', 'shiftEnd', 'updatedAt',
   'holidayDate', 'auditDate', 'penaltyPoints', 'awardedMarks', 'repeatDaily', 'repeatSource', 'dailyPunch', 'punchStatus', 'carryDate', 'carrySource', 'repeatFrom', 'assignedBy', 'workStartDate'
 ];
+
+// Restore the daily schedule for Atul Kumar's existing daily assignments.
+const restoreAtulSchedule = `
+  UPDATE tasks SET repeatDaily=1,cadence='Daily',
+    repeatFrom=CASE WHEN taskDate>'2026-12-05' THEN taskDate ELSE '2026-12-05' END,
+    revision=revision+1
+  WHERE id IN (
+    SELECT id FROM (
+      SELECT t.id,t.repeatDaily,
+        ROW_NUMBER() OVER (
+          PARTITION BY t.userId,LOWER(TRIM(t.taskName))
+          ORDER BY t.repeatDaily DESC,t.taskDate DESC,t.id DESC
+        ) AS position
+      FROM tasks t JOIN users u ON u.id=t.userId
+      WHERE u.role='Employee' AND LOWER(TRIM(u.name))='atul kumar'
+        AND t.taskType='Daily Task' AND t.deleted=0
+        AND t.repeatSource IS NULL AND t.carrySource IS NULL
+        AND (t.assignedBy IS NULL OR t.assignedBy<>u.name OR EXISTS (
+          SELECT 1 FROM users a WHERE a.role='Admin' AND a.name=t.assignedBy
+        ))
+    ) AS candidates WHERE position=1 AND repeatDaily=0
+  );
+`;
+const claimAtulMigration = "INSERT INTO app_migrations(name) VALUES('restore_atul_daily_schedule') ON CONFLICT(name) DO NOTHING";
 
 async function connect() {
   if (connectionString) {
@@ -74,6 +99,7 @@ async function connect() {
       await client.query('ALTER TABLE gms.tasks ADD COLUMN IF NOT EXISTS repeatDaily INTEGER NOT NULL DEFAULT 0, ADD COLUMN IF NOT EXISTS repeatSource INTEGER REFERENCES gms.tasks(id), ADD COLUMN IF NOT EXISTS deleted INTEGER NOT NULL DEFAULT 0, ADD COLUMN IF NOT EXISTS dailyPunch INTEGER NOT NULL DEFAULT 0, ADD COLUMN IF NOT EXISTS punchStatus TEXT, ADD COLUMN IF NOT EXISTS carryDate TEXT, ADD COLUMN IF NOT EXISTS carrySource INTEGER REFERENCES gms.tasks(id), ADD COLUMN IF NOT EXISTS cadence TEXT, ADD COLUMN IF NOT EXISTS repeatFrom TEXT, ADD COLUMN IF NOT EXISTS assignedBy TEXT, ADD COLUMN IF NOT EXISTS workStartDate TEXT');
       await client.query('CREATE UNIQUE INDEX IF NOT EXISTS tasks_carry_source ON gms.tasks(carrySource)');
       await client.query('CREATE UNIQUE INDEX IF NOT EXISTS tasks_repeat_date ON gms.tasks(repeatSource, taskDate)');
+      if ((await client.query(claimAtulMigration)).rowCount) await client.query(restoreAtulSchedule);
       await client.query('COMMIT');
     } catch (error) {
       await client.query('ROLLBACK');
@@ -122,6 +148,14 @@ async function connect() {
   if (!columns.has('assignedBy')) db.exec('ALTER TABLE tasks ADD COLUMN assignedBy TEXT');
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS tasks_carry_source ON tasks(carrySource)');
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS tasks_repeat_date ON tasks(repeatSource, taskDate)');
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    if (db.prepare(claimAtulMigration).run().changes) db.exec(restoreAtulSchedule);
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
   return (sql, args) => {
     const statement = db.prepare(sql);
     return sql.startsWith('SELECT') ? { rows: statement.all(...args) } : statement.run(...args);
@@ -330,17 +364,43 @@ async function api(req, res, url) {
       SELECT userId,carryDate,taskType,taskName,maxPoints,allowedMins,0,id,assignedBy FROM tasks
       WHERE deleted=0 AND ${carryScope}${scope}${assigned}
       ON CONFLICT(carrySource) DO NOTHING`, ...carryArgs, ...assignerArgs);
+    const holidays = await all('SELECT * FROM holidays WHERE holidayDate BETWEEN ? AND ? OR holidayDate=? ORDER BY holidayDate', from, to, today);
+    const holidayDates = new Set(holidays.map(holiday => holiday.holidayDate));
+    const earliestActiveDate = [startOf('Yearly', today), startOf('Weekly', today)].sort()[0];
     const activeTasks = admin ? [] : (await all(
       'SELECT * FROM tasks WHERE deleted=0 AND taskDate BETWEEN ? AND ? AND userId=?' + assigned +
-      ' ORDER BY taskDate DESC,id DESC', startOf('Yearly', today), today, owner, ...assignerArgs
-    )).filter(task => task.taskDate === today || (task.cadence && canPunchOn(task, today)));
+      ' ORDER BY taskDate DESC,id DESC', earliestActiveDate, today, owner, ...assignerArgs
+    )).filter(task =>
+      (task.taskDate === today || (task.cadence && canPunchOn(task, today))) &&
+      (taskFrequency(task) !== 'Daily' || !holidayDates.has(today)));
+    const tasks = await all('SELECT * FROM tasks WHERE deleted=0 AND taskDate BETWEEN ? AND ?' + scope + assigned + ' ORDER BY taskDate DESC,id DESC', ...args, ...assignerArgs);
+    for (const task of tasks) {
+      task.missed = !task.updatedAt && taskFrequency(task) === 'Daily' &&
+        task.taskDate < today && !holidayDates.has(task.taskDate);
+    }
     return send(res, {
-      holidays: await all('SELECT * FROM holidays WHERE holidayDate BETWEEN ? AND ? OR holidayDate=? ORDER BY holidayDate', from, to, today),
+      holidays,
       people: admin ? await all("SELECT id,name,email FROM users WHERE role='Employee' ORDER BY name,email") : [profile(user)],
       activeTasks,
-      tasks: await all('SELECT * FROM tasks WHERE deleted=0 AND taskDate BETWEEN ? AND ?' + scope + assigned + ' ORDER BY taskDate DESC,id DESC', ...args, ...assignerArgs),
+      tasks,
       audits: await all('SELECT * FROM audits WHERE auditDate BETWEEN ? AND ?' + scope + ' ORDER BY auditDate DESC,id DESC', ...args)
     });
+  }
+  const missedReason = /^\/api\/tasks\/(\d+)\/missed-reason$/.exec(url.pathname);
+  if (req.method === 'PATCH' && missedReason) {
+    if (admin) fail(403, 'The assigned employee must enter the reason.');
+    const task = await one('SELECT * FROM tasks WHERE deleted=0 AND id=? AND userId=?' + assigned,
+      Number(missedReason[1]), user.id, ...assignerArgs);
+    if (!task) fail(404, 'Task not found.');
+    if (task.updatedAt || taskFrequency(task) !== 'Daily' || task.taskDate >= indiaDate(new Date()) ||
+      await one('SELECT 1 FROM holidays WHERE holidayDate=?', task.taskDate)) {
+      fail(400, 'This task is not a missed daily task.');
+    }
+    const input = await body(req);
+    const result = await run('UPDATE tasks SET remarks=?,revision=revision+1 WHERE id=? AND revision=? AND deleted=0 AND updatedAt IS NULL',
+      label(input.reason, 'reason', 2000), task.id, number(input.revision, 'revision'));
+    if (!result.changes) fail(409, 'This task changed. Refresh before saving again.');
+    return send(res, {});
   }
   const progress = /^\/api\/tasks\/(\d+)\/progress$/.exec(url.pathname);
   if (req.method === 'PATCH' && progress) {
@@ -351,6 +411,8 @@ async function api(req, res, url) {
     const tracked = !!taskFrequency(task) || simple || !!task.punchStatus;
     const now = new Date();
     const today = indiaDate(now);
+    if (!admin && taskFrequency(task) === 'Daily' &&
+      await one('SELECT 1 FROM holidays WHERE holidayDate=?', today)) fail(400, 'Daily tasks are skipped on holidays.');
     if (tracked && task.updatedAt) fail(409, 'This punch is already submitted and locked.');
     if (tracked && !canPunchOn(task, today)) fail(400, 'Punching is available during the scheduled task period (IST).');
     const received = simple ? task.received || 1 : tracked ? number(input.received, 'received quantity') : task.received;
