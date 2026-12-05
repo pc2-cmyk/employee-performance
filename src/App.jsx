@@ -474,6 +474,34 @@ function TaskList({ data, admin, refresh }) {
   </section>;
 }
 
+function EmployeeTaskBreakdown({ data, refresh }) {
+  const [expanded, setExpanded] = useState(null);
+  const byEmployee = new Map(data.people.map(person => [person.id, { tasks: [], audits: [] }]));
+  for (const task of data.tasks) byEmployee.get(task.userId)?.tasks.push(task);
+  for (const audit of data.audits) byEmployee.get(audit.userId)?.audits.push(audit);
+
+  return <section className="panel">
+    <h2>Employee tasks and marks</h2>
+    <p className="muted">Select an employee to see task details for the period above.</p>
+    {data.people.map(person => {
+      const entries = byEmployee.get(person.id);
+      const scores = summary(entries.tasks, entries.audits);
+      const open = expanded === person.id;
+      return <details className="task" key={person.id} open={open}>
+        <summary onClick={event => {
+          event.preventDefault();
+          setExpanded(open ? null : person.id);
+        }}>
+          <strong>{person.name}</strong>
+          <span>{entries.tasks.length} tasks · {scores.net} / {scores.total} pts</span>
+        </summary>
+        {open && <TaskList data={{ people: [person], tasks: entries.tasks }} admin refresh={refresh} />}
+      </details>;
+    })}
+    {!data.people.length && <p>No employees yet.</p>}
+  </section>;
+}
+
 function DailyTaskHistory({ data, admin, refresh }) {
   const days = new Map();
   function day(date) {
@@ -689,9 +717,12 @@ function Dashboard({ user, personalView }) {
         {(!admin || employee) && <DailyTaskHistory data={performance} admin={admin} refresh={refresh} />}
         {admin && !employee && tab === 'marks' && <TaskMarks data={report} refresh={refresh} />}
         {admin && !employee && tab === 'tasks' && <TaskList data={report} admin={admin} refresh={refresh} />}
-        {admin && !employee && tab === 'assign' && <section className="panel"><h2>Assign an individual task</h2>
-          {report.people.length ? <TaskForm people={report.people} refresh={refresh} /> : <p>Create an employee account first.</p>}
-        </section>}
+        {admin && !employee && tab === 'assign' && <>
+          <section className="panel"><h2>Assign an individual task</h2>
+            {report.people.length ? <TaskForm people={report.people} refresh={refresh} /> : <p>Create an employee account first.</p>}
+          </section>
+          <EmployeeTaskBreakdown data={report} refresh={refresh} />
+        </>}
         {admin && !employee && tab === 'people' && <>
           <section className="panel">
             <h2>Employee tasks</h2>
