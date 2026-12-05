@@ -295,18 +295,21 @@ function Reports({ data, from, to }) {
     ...person, count: tasks.length, ...summary(tasks, audits)
   }));
 
+  const rankedRows = [...rows].sort((a, b) =>
+    (b.percent ?? -1) - (a.percent ?? -1) || a.name.localeCompare(b.name));
+
   return <section className="panel">
     <h2>Team performance</h2>
     <p className="muted">Earned marks are based on Admin marking. Updates shows how many assigned tasks were filled.</p>
     <figure className="points-chart">
-      <figcaption>Performance by employee</figcaption>
+      <figcaption>Employee performance · Highest to lowest</figcaption>
       <ul>
-        {rows.map(row => <li key={row.id}>
+        {rankedRows.map(row => <li key={row.id}>
           <span>{row.name}</span>
           <div className="points-track percentage-track" aria-hidden="true">
             <div className="points-earned" style={{ width: Math.min(100, row.percent ?? 0) + '%' }} />
           </div>
-          <span>{row.net} / {row.max} pts</span>
+          <span>{row.percent === null ? 'Unmarked' : row.net + ' / ' + row.max + ' pts'}</span>
           <PerformanceGauge percent={row.percent} label={row.name + ' performance'} />
         </li>)}
       </ul>
