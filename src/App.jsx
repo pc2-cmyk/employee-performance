@@ -96,7 +96,7 @@ function Login({ user, setUser, logout }) {
 function EmployeeSelect({ people }) {
   return <Select label="Employee" name="userId" defaultValue="">
     <option value="" disabled>Select employee</option>
-    {people.map(person => <option key={person.id} value={person.id}>{person.name} · {person.email}</option>)}
+    {people.filter(person => !person.archivedOn).map(person => <option key={person.id} value={person.id}>{person.name} · {person.email}</option>)}
   </Select>;
 }
 
@@ -172,10 +172,16 @@ function PeopleForms({ people, accounts, refresh }) {
   return <>
     <h3>Login accounts</h3>
     <div className="table-wrap"><table>
-      <thead><tr><th>Name</th><th>Login email</th><th>Role</th><th>Password status</th></tr></thead>
+      <thead><tr><th>Name</th><th>Login email</th><th>Role</th><th>Password status</th><th>Action</th></tr></thead>
       <tbody>{accounts.map(account => <tr key={account.id}>
         <td>{account.name}</td><td>{account.email}</td><td>{account.role}</td>
-        <td>{account.temporary ? 'Temporary · Change on next sign-in' : 'Password set'}</td>
+        <td>{account.archivedOn ? 'Archived' : account.temporary ? 'Temporary · Change on next sign-in' : 'Password set'}</td>
+        <td>{account.role === 'Employee' && !account.archivedOn && <Form submit="Archive login" action={async () => {
+          if (!window.confirm('Archive ' + account.email + '? Access will end. Previous task records will be kept.')) return;
+          await api('employees/' + account.id + '/archive', 'PATCH', {});
+          setNotice('Login archived. You can now create a new account with ' + account.email);
+          refresh();
+        }} />}</td>
       </tr>)}</tbody>
     </table></div>
     <h3>Create a login</h3>
@@ -887,7 +893,7 @@ function Dashboard({ user, personalView }) {
               <a href={'?' + new URLSearchParams({ employee: item.id, from, to })}>Manage tasks for {item.name}</a>
             </li>)}</ul> : <p>Create an employee account first.</p>}
           </section>
-          <section className="panel"><h2>Employee accounts</h2><PeopleForms accounts={report.accounts ?? []} people={(report.accounts ?? []).filter(item => item.role === 'Employee')} refresh={refresh} /></section>
+          <section className="panel"><h2>Employee accounts</h2><PeopleForms accounts={report.accounts ?? []} people={(report.accounts ?? []).filter(item => item.role === 'Employee' && !item.archivedOn)} refresh={refresh} /></section>
         </>}
         {admin && !employee && tab === 'holidays' && <Holidays refresh={refresh} />}
         {admin && !employee && tab === 'audits' && <section className="panel"><h2>Record a mistake and deduct points</h2>
