@@ -252,6 +252,7 @@ function FillTask({ tasks, refresh }) {
 }
 
 function status(task) {
+  if (task.schedulecompleted && !task.updatedAt && !task.missed) return 'Permanently completed';
   if (task.missed) return task.remarks ? 'Missed · Reason submitted' : 'Missed · Reason required';
   if (task.punchStatus === 'Completed') return 'Done';
   if (task.punchStatus || taskFrequency(task)) return task.updatedAt ? (task.punchStatus || 'Punch locked') : 'Pending punch';
@@ -362,6 +363,15 @@ function exportCsv(tasks, people) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+function AssignmentCompletion({ task, refresh }) {
+  if (task.schedulecompleted) return <p>Assignment permanently completed</p>;
+  return <Form submit="Permanently complete" action={async () => {
+    if (!window.confirm('Permanently complete this assignment? Future repeats will stop and existing records will be kept.')) return;
+    await api('tasks/' + task.id + '/complete-assignment', 'PATCH', {});
+    refresh();
+  }} />;
+}
+
 function DeleteTask({ task, refresh }) {
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
@@ -468,6 +478,7 @@ function TaskList({ data, admin, refresh }) {
           {admin && <>
             <h3>Edit assignment and marks</h3>
             <TaskForm key={'edit-' + task.revision} task={task} refresh={refresh} />
+            <AssignmentCompletion task={task} refresh={refresh} />
             <DeleteTask task={task} refresh={refresh} />
           </>}
             </div></td></tr>}
@@ -501,7 +512,7 @@ function EmployeeTaskBreakdown({ data, refresh }) {
         if (counts.has(key)) counts.set(key, counts.get(key) + 1);
       }
       const openToday = entries.tasks.filter(task =>
-        !task.updatedAt && canPunchOn(task, currentDate) &&
+        !task.updatedAt && !task.schedulecompleted && canPunchOn(task, currentDate) &&
         !(holiday && taskFrequency(task) === 'Daily'));
       const listedTasks = entries.tasks.filter(task =>
         frequency === 'All' || displayedFrequency(task) === frequency);
@@ -609,6 +620,7 @@ function TaskMarks({ data, refresh }) {
         </tr>
         {openTask === task.id && <tr><td colSpan={8}><div className="task-content">
           <h3>Edit assignment</h3>
+          <AssignmentCompletion task={task} refresh={refresh} />
           <TaskForm key={task.revision} task={task} refresh={refresh} />
         </div></td></tr>}
       </Fragment>)}</tbody>

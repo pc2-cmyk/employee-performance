@@ -21,6 +21,7 @@ export function periodRange(period, date) {
 }
 
 export function taskFrequency(task) {
+  if (task.cadence === 'Once') return null;
   return task.cadence || (task.taskType === 'Daily Task' ? 'Daily' : null);
 }
 
