@@ -405,8 +405,8 @@ function DailyTaskHistory({ data, admin, refresh }) {
 }
 
 function Dashboard({ user }) {
-  const params = new URLSearchParams(location.search);
   const admin = user.role === 'Admin';
+  const params = new URLSearchParams(admin ? location.search : '');
   const employee = params.get('employee') || '';
   const [period, setPeriod] = useState(employee ? 'Custom' : admin ? 'Weekly' : 'Daily');
   const [referenceDate, setReferenceDate] = useState(today);
@@ -422,7 +422,7 @@ function Dashboard({ user }) {
   const query = new URLSearchParams({ from, to, ...(employee && { employee }) }).toString();
 
   useEffect(() => {
-    if (!from || !to || from > to || (employee && !admin)) return;
+    if (!from || !to || from > to) return;
     let active = true;
     api('data?' + query).then(data => {
       if (active) setState({ query, data });
@@ -432,7 +432,6 @@ function Dashboard({ user }) {
     return () => { active = false; };
   }, [query, version, from, to, employee, admin]);
 
-  if (employee && !admin) return <p role="alert">Admin access required.</p>;
   const report = state.query === query ? state.data : null;
   const person = report?.people.find(item => String(item.id) === employee);
   const personal = report && summary(report.tasks, report.audits);
