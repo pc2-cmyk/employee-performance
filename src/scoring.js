@@ -5,6 +5,11 @@ export function calculateEntryScore(entry) {
   const allowedMins = Number(entry.allowedMins) || 0;
   const actualMins = Number(entry.actualMins) || 0;
 
+  if (entry.carryDate) return {
+    excluded: true, baseEarned: null, timePenalty: null, netPoints: 0,
+    steps: []
+  };
+
   if (entry.awardedMarks != null && (entry.taskType !== 'Daily Task' || entry.updatedAt)) {
     return {
       excluded: false,

@@ -199,6 +199,7 @@ function PeopleForms({ people, refresh }) {
 
 function ProgressForm({ task, refresh }) {
   const daily = task.taskType === 'Daily Task';
+  const [punchStatus, setPunchStatus] = useState('Completed');
   return <Form className="grid-form" submit={daily ? 'Submit and lock punch' : 'Save progress'} action={async data => {
     await api('tasks/' + task.id + '/progress', 'PATCH', {
       ...data, revision: task.revision, done: Number(data.done), actualMins: Number(data.actualMins),
@@ -206,6 +207,11 @@ function ProgressForm({ task, refresh }) {
     });
     refresh();
   }}>
+    {daily && <Select label="Status" name="punchStatus" value={punchStatus}
+      onChange={event => setPunchStatus(event.target.value)}>
+      {['Completed', 'Pending', 'On hold', 'Carried forward'].map(item => <option key={item}>{item}</option>)}
+    </Select>}
+    {daily && punchStatus === 'Carried forward' && <Input label="Carry forward to" name="carryDate" type="date" />}
     {task.taskType === 'Daily Task' && <Input label="Received quantity for this date" name="received"
       type="number" min="0" step="any" defaultValue={task.received} />}
     <Input label="Done quantity" name="done" type="number" min="0" max={task.taskType === 'Daily Task' ? undefined : task.received} step="any" defaultValue={task.done} />
@@ -213,14 +219,14 @@ function ProgressForm({ task, refresh }) {
       <Input label="Actual minutes" name="actualMins" type="number" min="0" step="any" defaultValue={task.actualMins} />
       <Input label="Completion date (optional)" name="completionDate" type="date" required={false} min={task.taskDate} defaultValue={task.completionDate} />
     </>}
-    <Input label={daily ? "From (IST)" : "Work start (optional)"} name="shiftStart" type="time" required={daily} defaultValue={task.shiftStart} />
-    <Input label={daily ? "To (IST)" : "Work end (optional)"} name="shiftEnd" type="time" required={daily} defaultValue={task.shiftEnd} />
-    <Input label="Remarks" name="remarks" required={false} maxLength={2000} defaultValue={task.remarks} />
+    <Input label={daily ? "From (IST)" : "Work start (optional)"} name="shiftStart" type="time" required={daily && punchStatus === 'Completed'} defaultValue={task.shiftStart} />
+    <Input label={daily ? "To (IST)" : "Work end (optional)"} name="shiftEnd" type="time" required={daily && punchStatus === 'Completed'} defaultValue={task.shiftEnd} />
+    <Input label={daily && punchStatus !== 'Completed' ? "Reason / remarks" : "Remarks"} name="remarks" required={daily && punchStatus !== 'Completed'} maxLength={2000} defaultValue={task.remarks} />
   </Form>;
 }
 
 function status(task) {
-  if (task.taskType === 'Daily Task') return task.updatedAt ? 'Punch locked' : 'Pending punch';
+  if (task.taskType === 'Daily Task') return task.updatedAt ? (task.punchStatus || 'Punch locked') : 'Pending punch';
   if (!task.updatedAt) return 'Pending update';
   if (!task.received) return 'Excluded';
   return task.done >= task.received ? 'Completed' : 'In progress';
@@ -338,7 +344,7 @@ function TaskList({ data, admin, refresh }) {
     {data.tasks.map(task => {
       const score = calculateEntryScore(task);
       const daily = task.taskType === 'Daily Task';
-      const scored = !!task.updatedAt || (!daily && task.awardedMarks != null);
+      const scored = (!!task.updatedAt || (!daily && task.awardedMarks != null)) && task.maxPoints > 0;
       return <details className="task" key={task.id}>
         <summary>
           <div><strong>{task.taskName}</strong><small>{task.taskDate} · {task.taskType}{admin && ' · ' + names.get(task.userId)}</small></div>
@@ -349,7 +355,9 @@ function TaskList({ data, admin, refresh }) {
             ? <p>{task.updatedAt ? `Received ${task.received} · Completed ${task.done} · ${task.shiftStart || '—'}–${task.shiftEnd || '—'} IST` : `${task.maxPoints} points for full completion`}</p>
             : <p>Received {task.received} · Done {task.done} · Actual {task.actualMins} min · Allowed {task.allowedMins} min · Max {task.maxPoints} pts</p>}
           {scored && <ol>{score.steps.map(step => <li key={step}>{step.replace(/^\d+\. /, '')}</li>)}</ol>}
-          {daily && task.updatedAt && task.remarks && <p>{task.remarks}</p>}
+          {task.updatedAt && task.remarks && <p><strong>Remarks:</strong> {task.remarks}</p>}
+          {task.carryDate && <p>Carried forward to {task.carryDate}</p>}
+          {daily && task.updatedAt && <p>Submitted · Locked</p>}
           {(!daily || (!admin && !task.updatedAt && task.taskDate === today())) && <>
             <h3>{daily ? 'Daily punch' : 'Update progress'}</h3>
             <ProgressForm key={'progress-' + task.revision} task={task} refresh={refresh} />
@@ -363,6 +371,36 @@ function TaskList({ data, admin, refresh }) {
         </div>
       </details>;
     })}
+  </section>;
+}
+
+function DailyTaskHistory({ data, admin, refresh }) {
+  const days = new Map();
+  function day(date) {
+    if (!days.has(date)) days.set(date, { tasks: [], audits: [] });
+    return days.get(date);
+  }
+  for (const task of data.tasks) day(task.taskDate).tasks.push(task);
+  for (const audit of data.audits) day(audit.auditDate).audits.push(audit);
+  const rows = [...days].sort(([a], [b]) => b.localeCompare(a)).map(([date, entries]) =>
+    ({ date, entries, ...summary(entries.tasks, entries.audits) }));
+  if (!rows.length) return <p>No tasks or deductions in this period.</p>;
+  return <section className="panel">
+    <h2>Marks by date</h2>
+    <figure className="points-chart">
+      <figcaption>Earned / total marks</figcaption>
+      <ul>{[...rows].reverse().map(row => <li key={row.date}>
+        <span>{row.date}</span>
+        <meter min="0" max={row.max || 1} value={row.net} aria-label={row.date + ' earned marks'} />
+        <span>{row.net} / {row.max} pts</span>
+      </li>)}</ul>
+    </figure>
+    {rows.map(({ date, entries, net, max }) => <details className="task" key={date}>
+      <summary>{date} · {net} / {max} pts · {entries.tasks.length} tasks</summary>
+      <TaskList data={{ ...data, tasks: entries.tasks }} admin={admin} refresh={refresh} />
+      {entries.audits.length > 0 && <ul>{entries.audits.map(audit =>
+        <li key={audit.id}>{audit.description} · −{audit.penaltyPoints} pts</li>)}</ul>}
+    </details>)}
   </section>;
 }
 
@@ -443,7 +481,19 @@ function Dashboard({ user }) {
           <summary>Add task for {person.name}</summary>
           <TaskForm person={person} refresh={refresh} />
         </details>}
-        {(!admin || employee || tab === 'tasks') && <TaskList data={report} admin={admin} refresh={refresh} />}
+        {!admin && <details className="panel">
+          <summary>Add my task</summary>
+          <Form className="grid-form" submit="Add task for today" clear action={async data => {
+            await api('my-tasks', 'POST', data);
+            setReferenceDate(today());
+            setPeriod('Daily');
+            refresh();
+          }}>
+            <Input label="Task name" name="taskName" maxLength={200} />
+          </Form>
+        </details>}
+        {(!admin || employee) && <DailyTaskHistory data={report} admin={admin} refresh={refresh} />}
+        {admin && !employee && tab === 'tasks' && <TaskList data={report} admin={admin} refresh={refresh} />}
         {admin && !employee && tab === 'assign' && <section className="panel"><h2>Assign an individual task</h2>
           {report.people.length ? <TaskForm people={report.people} refresh={refresh} /> : <p>Create an employee account first.</p>}
         </section>}
