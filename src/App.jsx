@@ -306,7 +306,9 @@ function Reports({ data, from, to }) {
   for (const task of data.tasks) grouped.get(task.userId)?.tasks.push(task);
   for (const audit of data.audits) grouped.get(audit.userId)?.audits.push(audit);
   const rows = [...grouped.values()].map(({ person, tasks, audits }) => ({
-    ...person, count: tasks.length, ...summary(tasks, audits)
+    ...person, count: tasks.length,
+    awaitingMarks: tasks.filter(task => task.updatedAt && task.awardedMarks == null).length,
+    ...summary(tasks, audits)
   }));
 
   const rankedRows = [...rows].sort((a, b) =>
@@ -331,7 +333,11 @@ function Reports({ data, from, to }) {
       <p className="muted">Highest to lowest by performance percentage</p>
       <ul>
         {rankedRows.map(row => <li key={row.id}>
-          <span>{row.name}</span>
+          <span>
+            <a href={'?' + new URLSearchParams({ employee: row.id, from, to })}>{row.name}</a>
+            <small>{row.updated} / {row.count} submitted{row.awaitingMarks > 0 && ` · ${row.awaitingMarks} awaiting marks`}</small>
+            {row.deduction > 0 && <small>{row.deduction} pts deducted</small>}
+          </span>
           <div className="points-track percentage-track" aria-hidden="true">
             <div className="points-earned" style={{ width: Math.min(100, row.percent ?? 0) + '%' }} />
           </div>
