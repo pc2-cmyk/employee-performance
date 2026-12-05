@@ -368,7 +368,7 @@ async function api(req, res, url) {
     const result = await run(`UPDATE tasks SET received=?,done=?,actualMins=?,remarks=?,completionDate=?,shiftStart=?,shiftEnd=?,updatedAt=?,
       dailyPunch=?,awardedMarks=?,punchStatus=?,carryDate=?,workStartDate=?,revision=revision+1 WHERE id=? AND revision=?${tracked ? ' AND updatedAt IS NULL' : ''}`,
       received, done, actual, remarks,
-      completion, start, end, now.toISOString(), tracked ? 1 : 0, tracked ? null : task.awardedMarks, punchStatus, carryDate, startDate || null,
+      completion, start, end, now.toISOString(), tracked ? 1 : 0, task.awardedMarks, punchStatus, carryDate, startDate || null,
       task.id, number(input.revision, 'revision'));
     if (!result.changes) fail(409, 'This task changed. Refresh before saving again.');
     return send(res, {});

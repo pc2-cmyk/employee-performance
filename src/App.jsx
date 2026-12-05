@@ -133,16 +133,14 @@ function TaskForm({ people, person, task, refresh }) {
       onChange={event => setFrequency(event.target.value)}>
       {[...calendarPeriods, 'Once'].map(item => <option key={item}>{item}</option>)}
     </Select>}
-    <Input label="Points for full completion" name="maxPoints" type="number" min="0" step="any" defaultValue={task?.maxPoints ?? 20} />
-    {daily && locked && <Input label="Awarded marks (optional)" name="awardedMarks" type="number" min="0"
+    <Input label="Maximum marks" name="maxPoints" type="number" min="0" step="any" defaultValue={task?.maxPoints ?? 20} />
+    {task && <Input label="Marks awarded by Admin" name="awardedMarks" type="number" min="0"
       step="any" required={false} defaultValue={task?.awardedMarks ?? ''} />}
     {daily ? <>
       <input type="hidden" name="received" value={task?.received ?? 0} />
       <input type="hidden" name="allowedMins" value={task?.allowedMins ?? 60} />
     </> : <>
       <Input label="Received quantity" name="received" type="number" min="0" step="any" defaultValue={task?.received ?? 0} />
-      <Input label="Awarded marks (optional)" name="awardedMarks" type="number" min="0" step="any"
-        required={false} defaultValue={task?.awardedMarks ?? ''} />
       <Input label="Allowed minutes" name="allowedMins" type="number" min="1" step="any" defaultValue={task?.allowedMins ?? 60} />
     </>}
   </Form>;
@@ -267,11 +265,10 @@ function summary(tasks, audits) {
   let updated = 0;
   let total = 0;
   for (const task of tasks) {
-    if (!task.carryDate) total += task.maxPoints;
+    if (!task.carryDate || task.awardedMarks != null) total += task.maxPoints;
     if (task.updatedAt) updated++;
-    if (!task.updatedAt && (!!taskFrequency(task) || task.awardedMarks == null)) continue;
     const score = calculateEntryScore(task);
-    if (!score.excluded) max += task.maxPoints;
+    if (score.marked) max += task.maxPoints;
     earned += score.netPoints;
   }
   const deduction = round(audits.reduce((sum, audit) => sum + audit.penaltyPoints, 0));
@@ -291,7 +288,7 @@ function Reports({ data, from, to }) {
   const scale = Math.max(1, ...rows.map(row => row.max));
   return <section className="panel">
     <h2>Team performance</h2>
-    <p className="muted">Performance uses submitted tasks. The Updates column shows how many assigned tasks have been updated.</p>
+    <p className="muted">Earned marks are based on Admin marking. Updates shows how many assigned tasks were filled.</p>
     <figure className="points-chart">
       <figcaption>Earned points by employee</figcaption>
       <ul>
@@ -325,7 +322,7 @@ function exportCsv(tasks, people) {
     const score = calculateEntryScore(task);
     rows.push([names.get(task.userId), task.taskDate, task.completionDate, task.taskType, task.taskName,
       task.received, task.done, task.maxPoints, task.allowedMins, task.actualMins, task.shiftStart, task.shiftEnd, score.baseEarned,
-      score.timePenalty, score.netPoints, task.awardedMarks, status(task), task.remarks]);
+      score.timePenalty, score.marked ? score.netPoints : '', task.awardedMarks, status(task), task.remarks]);
   }
   const csv = rows.map(row => row.map(value => {
     const plain = String(value ?? '');
@@ -397,7 +394,6 @@ function TaskList({ data, admin, refresh }) {
         <tbody>{data.tasks.map((task, index) => {
           const score = calculateEntryScore(task);
           const daily = !!taskFrequency(task);
-          const scored = (!!task.updatedAt || (!daily && task.awardedMarks != null)) && task.maxPoints > 0;
           const expanded = openTask === task.id;
           const thursday = new Date(startOf('Weekly', task.taskDate) + 'T00:00:00Z');
           thursday.setUTCDate(thursday.getUTCDate() + 3);
@@ -412,7 +408,7 @@ function TaskList({ data, admin, refresh }) {
               <td>{task.repeatDaily || task.repeatSource != null ? taskFrequency(task) : 'Once'}</td>
               <td>{task.assignedBy || '—'}</td>
               <td className={state === 'Done' || state === 'Completed' ? 'tracker-done' : ''}>{state}</td>
-              <td>{scored && !score.excluded ? score.netPoints : '—'} / {task.maxPoints}</td>
+              <td>{score.marked ? score.netPoints : 'Awaiting marks'} / {task.maxPoints}</td>
               <td>{task.shiftStart && task.shiftEnd ? <>
                 {task.workStartDate && task.workStartDate !== task.completionDate && <>{task.workStartDate} </>}
                 {task.shiftStart}–{task.workStartDate && task.workStartDate !== task.completionDate && <>{task.completionDate} </>}{task.shiftEnd}
@@ -422,9 +418,9 @@ function TaskList({ data, admin, refresh }) {
             </tr>
             {expanded && <tr><td colSpan={13}><div className="task-content">
           {daily
-            ? <p>{task.updatedAt ? `Received ${task.received} · Completed ${task.done} · ${task.shiftStart || '—'}–${task.shiftEnd || '—'} IST · Time taken ${timeTaken(task)}` : `${task.maxPoints} points for full completion`}</p>
+            ? <p>{task.updatedAt ? `Received ${task.received} · Completed ${task.done} · ${task.shiftStart || '—'}–${task.shiftEnd || '—'} IST · Time taken ${timeTaken(task)}` : `${task.maxPoints} maximum marks`}</p>
             : <p>Received {task.received} · Done {task.done} · Actual {task.actualMins} min · Allowed {task.allowedMins} min · Max {task.maxPoints} pts</p>}
-          {scored && <ol>{score.steps.map(step => <li key={step}>{step.replace(/^\d+\. /, '')}</li>)}</ol>}
+          {score.marked && <ol>{score.steps.map(step => <li key={step}>{step.replace(/^\d+\. /, '')}</li>)}</ol>}
           {task.updatedAt && task.remarks && <p><strong>Remarks:</strong> {task.remarks}</p>}
           {task.carryDate && <p>Carried forward to {task.carryDate}</p>}
           {daily && task.updatedAt && <p>Submitted · Locked</p>}
@@ -433,7 +429,7 @@ function TaskList({ data, admin, refresh }) {
             <ProgressForm key={'progress-' + task.revision} task={task} refresh={refresh} />
           </>}
           {admin && <>
-            <h3>{daily ? 'Edit assignment' : 'Edit assignment and marks'}</h3>
+            <h3>Edit assignment and marks</h3>
             <TaskForm key={'edit-' + task.revision} task={task} refresh={refresh} />
             <DeleteTask task={task} refresh={refresh} />
           </>}
