@@ -87,6 +87,14 @@ const repairCompletionMarks = `
       (entry.punchStatus IS NULL AND entry.received>0 AND entry.done>=entry.received))
 `;
 
+const claimAnjaliEmailCorrection = "INSERT INTO app_migrations(name) VALUES('correct_anjali_login_email') ON CONFLICT(name) DO NOTHING";
+const correctAnjaliEmail = `
+  UPDATE users SET email='office.4@mrengineers.com'
+  WHERE role='Employee' AND archivedOn IS NULL AND LOWER(TRIM(name))='anjali'
+    AND email='offife.4@mrengineers.com'
+    AND NOT EXISTS (SELECT 1 FROM users AS existing WHERE existing.email='office.4@mrengineers.com')
+`;
+
 async function connect() {
   if (connectionString) {
     const { Pool } = await import('pg');
@@ -122,6 +130,7 @@ async function connect() {
       await client.query('CREATE UNIQUE INDEX IF NOT EXISTS tasks_repeat_date ON gms.tasks(repeatSource, taskDate)');
       if ((await client.query(claimAtulMigration)).rowCount) await client.query(restoreAtulSchedule);
       if ((await client.query(claimScoreRepair)).rowCount) await client.query(repairCompletionMarks);
+      if ((await client.query(claimAnjaliEmailCorrection)).rowCount) await client.query(correctAnjaliEmail);
       await client.query('COMMIT');
     } catch (error) {
       await client.query('ROLLBACK');
@@ -179,6 +188,7 @@ async function connect() {
   try {
     if (db.prepare(claimAtulMigration).run().changes) db.exec(restoreAtulSchedule);
     if (db.prepare(claimScoreRepair).run().changes) db.exec(repairCompletionMarks);
+    if (db.prepare(claimAnjaliEmailCorrection).run().changes) db.exec(correctAnjaliEmail);
     db.exec('COMMIT');
   } catch (error) {
     db.exec('ROLLBACK');
@@ -432,7 +442,7 @@ async function api(req, res, url) {
     return send(res, {
       holidays,
       accounts: admin && url.searchParams.get('accounts') === '1'
-        ? await all('SELECT id,name,COALESCE(archivedEmail,email) AS email,role,temporary,archivedOn FROM users ORDER BY name,email') : [],
+        ? await all('SELECT id,name,COALESCE(archivedEmail,email) AS email,role,temporary,archivedOn FROM users WHERE archivedOn IS NULL ORDER BY name,email') : [],
       markAssignments: admin && url.searchParams.get('markAssignments') === '1' ? await all(`SELECT *
         FROM tasks WHERE deleted=0 AND repeatSource IS NULL AND carrySource IS NULL
         ORDER BY userId,taskName,id`) : [],
