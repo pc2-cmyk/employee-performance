@@ -61,3 +61,17 @@ dd{font-size:1.35rem;font-weight:700;margin:0}
 .chart-key{display:inline-block;width:12px;height:9px;border-radius:2px}
 .available-key{margin-left:10px}
 .period-dates{padding:8px 0;color:#50617a;font-size:.88rem}
+
+.task-tracker { min-width: 1080px; }
+.task-tracker th { background: #162f50; color: #fff; white-space: nowrap; }
+.task-tracker .tracker-row:nth-of-type(odd) { background: #eaf4fc; }
+.task-tracker .tracker-row td { vertical-align: top; }
+.task-tracker .tracker-task {
+  padding: 0;
+  background: transparent;
+  color: #15385c;
+  text-align: left;
+  font-weight: 700;
+  text-decoration: underline;
+}
+.task-tracker .tracker-done { color: #185b39; font-weight: 700; }

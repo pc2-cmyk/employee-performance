@@ -1,5 +1,5 @@
 import { calendarPeriods, startOf, periodRange, taskFrequency, canPunchOn } from './periods.js';
-import React, { useEffect, useState } from 'react';
+import React, { Fragment, useEffect, useState } from 'react';
 import { calculateEntryScore } from './scoring.js';
 import './style.css';
 
@@ -318,22 +318,42 @@ function DeleteTask({ task, refresh }) {
 }
 
 function TaskList({ data, admin, refresh }) {
+  const [openTask, setOpenTask] = useState(null);
   const names = new Map(data.people.map(person => [person.id, person.name]));
   return <section className="panel">
     <div className="section-heading"><h2>{admin ? 'Master sheet' : 'My assigned tasks'}</h2>
       {!!data.tasks.length && <button className="secondary" onClick={() => exportCsv(data.tasks, data.people)}>Export CSV</button>}
     </div>
-    {!data.tasks.length && <p>No tasks in this period.</p>}
-    {data.tasks.map(task => {
-      const score = calculateEntryScore(task);
-      const daily = !!taskFrequency(task);
-      const scored = (!!task.updatedAt || (!daily && task.awardedMarks != null)) && task.maxPoints > 0;
-      return <details className="task" key={task.id}>
-        <summary>
-          <div><strong>{task.taskName}</strong><small>{task.taskDate} · {taskFrequency(task) || task.taskType}{admin && ' · ' + names.get(task.userId)}</small></div>
-          <span>{status(task)} · {scored && !score.excluded ? score.netPoints + ' / ' + task.maxPoints + ' pts' : '—'}</span>
-        </summary>
-        <div className="task-content">
+    {!data.tasks.length ? <p>No tasks in this period.</p> : <div className="table-wrap">
+      <table className="task-tracker">
+        <thead><tr>
+          <th>Date</th><th>No.</th><th>Team member</th><th>Task / responsibility</th>
+          <th>Week</th><th>Category</th><th>Frequency</th><th>Assigned by</th><th>Status</th>
+          <th>Earned / Max marks</th><th>From–To (IST)</th><th>Comments / notes</th>
+        </tr></thead>
+        <tbody>{data.tasks.map((task, index) => {
+          const score = calculateEntryScore(task);
+          const daily = !!taskFrequency(task);
+          const scored = (!!task.updatedAt || (!daily && task.awardedMarks != null)) && task.maxPoints > 0;
+          const expanded = openTask === task.id;
+          const thursday = new Date(startOf('Weekly', task.taskDate) + 'T00:00:00Z');
+          thursday.setUTCDate(thursday.getUTCDate() + 3);
+          const week = Math.ceil(((thursday - Date.UTC(thursday.getUTCFullYear(), 0, 1)) / 86400000 + 1) / 7);
+          const state = status(task);
+          return <Fragment key={task.id}>
+            <tr className="tracker-row">
+              <td>{task.taskDate}</td><td>{index + 1}</td><td>{names.get(task.userId) || '—'}</td>
+              <td><button type="button" className="tracker-task" aria-expanded={expanded}
+                onClick={() => setOpenTask(expanded ? null : task.id)}>{task.taskName}</button></td>
+              <td>{week}</td><td>{task.taskType}</td>
+              <td>{task.repeatDaily || task.repeatSource != null ? taskFrequency(task) : 'Once'}</td>
+              <td>{task.assignedBy || '—'}</td>
+              <td className={state === 'Completed' ? 'tracker-done' : ''}>{state}</td>
+              <td>{scored && !score.excluded ? score.netPoints : '—'} / {task.maxPoints}</td>
+              <td>{task.shiftStart && task.shiftEnd ? task.shiftStart + '–' + task.shiftEnd : '—'}</td>
+              <td>{task.remarks || '—'}</td>
+            </tr>
+            {expanded && <tr><td colSpan={12}><div className="task-content">
           {daily
             ? <p>{task.updatedAt ? `Received ${task.received} · Completed ${task.done} · ${task.shiftStart || '—'}–${task.shiftEnd || '—'} IST` : `${task.maxPoints} points for full completion`}</p>
             : <p>Received {task.received} · Done {task.done} · Actual {task.actualMins} min · Allowed {task.allowedMins} min · Max {task.maxPoints} pts</p>}
@@ -351,9 +371,11 @@ function TaskList({ data, admin, refresh }) {
             <TaskForm key={'edit-' + task.revision} task={task} refresh={refresh} />
             <DeleteTask task={task} refresh={refresh} />
           </>}
-        </div>
-      </details>;
-    })}
+            </div></td></tr>}
+          </Fragment>;
+        })}</tbody>
+      </table>
+    </div>}
   </section>;
 }
 
