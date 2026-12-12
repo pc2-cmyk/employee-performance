@@ -76,7 +76,7 @@ function Login({ user, setUser, logout }) {
   const [requested, setRequested] = useState(false);
   const [resetComplete, setResetComplete] = useState(false);
   if (forgot && !user) return <section className="login panel">
-    <span className="brand-logo login-logo"><img src="/gms-logo.webp" alt="GMS" /></span>
+    <span className="brand-logo login-logo"><img src="/gms-logo-v2.webp" alt="GMS" /></span>
     <h1>Forgot password?</h1>
     {requested ? <p role="status">If this email matches an employee account, your request is now in the admin dashboard. Your admin can share a temporary password with you.</p> : <>
       <p>Enter your work email to ask your admin for a temporary password.</p>
@@ -112,15 +112,15 @@ function Login({ user, setUser, logout }) {
   }[new URLSearchParams(location.search).get('google')];
   return <section className={'login panel' + (user ? '' : ' split-login')}>
     {!user && <aside className="login-brand-panel">
-      <span className="brand-logo"><img src="/gms-logo.webp" alt="GMS" /></span>
+      <span className="brand-logo"><img src="/gms-logo-v2.webp" alt="GMS" /></span>
       <strong>Employee Performance</strong>
       <p>Submit tasks, view reports and track your points.</p>
     </aside>}
     <div className="login-content">
     {typeof googleMessage === 'string' && !user && <p role="status" className="google-sign-in-message">{googleMessage}</p>}
-    <span className="brand-logo login-logo"><img src="/gms-logo.webp" alt="GMS" /></span>
+    <span className="brand-logo login-logo"><img src="/gms-logo-v2.webp" alt="GMS" /></span>
     {resetComplete && <p role="status">Admin password updated. Sign in with the new password.</p>}
-    <h1>{user ? 'Change your password' : 'Sign in to Employee Performance'}</h1>
+    <h1>{user ? 'Change your password' : 'Sign in'}</h1>
     {user && <p>Enter the temporary password for {user.email}, then choose a new password of at least {minimum} characters.</p>}
     <Form submit={user ? 'Set password' : 'Sign in'} action={async data => {
       if (user && data.next !== data.confirm) throw new Error('New passwords do not match.');
@@ -138,11 +138,16 @@ function Login({ user, setUser, logout }) {
         {visible ? 'Hide password' : 'Show password'}
       </button>
     </Form>
-    {!user && <button type="button" className="secondary" onClick={() => setForgot(true)}>Forgot password?</button>}
+    {!user && <button type="button" className="forgot-link" onClick={() => setForgot(true)}>Forgot password?</button>}
 
     {!user && <div className="google-sign-in">
       <span>Or</span>
-      <a href="/api/google/start">Sign in with Google</a>
+      <a href="/api/google/start"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 48 48">
+        <path fill="#4285F4" d="M43.61 24.46c0-1.36-.12-2.66-.35-3.92H24v7.42h11a9.4 9.4 0 0 1-4.07 6.17v5.13h6.6c3.86-3.55 6.08-8.78 6.08-14.8Z" />
+        <path fill="#34A853" d="M24 44c5.5 0 10.12-1.82 13.49-4.74l-6.6-5.13c-1.83 1.23-4.17 1.96-6.89 1.96-5.32 0-9.82-3.59-11.43-8.42H5.76v5.3A20 20 0 0 0 24 44Z" />
+        <path fill="#FBBC05" d="M12.57 27.67a12 12 0 0 1 0-7.34v-5.3H5.76a20 20 0 0 0 0 17.94l6.81-5.3Z" />
+        <path fill="#EA4335" d="M24 11.91c3 0 5.69 1.03 7.81 3.06l5.85-5.85C34.11 5.83 29.49 4 24 4A20 20 0 0 0 5.76 15.03l6.81 5.3c1.61-4.83 6.11-8.42 11.43-8.42Z" />
+      </svg><span>Sign in with Google</span></a>
     </div>}
     {user && <button className="secondary" onClick={logout}>Sign out</button>}
     </div>
@@ -1062,7 +1067,7 @@ function Dashboard({ user, personalView, notificationHost }) {
   }
   return <div className="workspace">
     <div className="section-heading page-title">
-      <div className="workspace-heading"><span className="brand-logo dashboard-logo"><img src="/gms-logo.webp" alt="GMS" /></span><div><h1>{employee ? person?.name || 'Employee details' : admin ? 'Performance dashboard' : 'My work'}</h1>
+      <div className="workspace-heading"><span className="brand-logo dashboard-logo"><img src="/gms-logo-v2.webp" alt="GMS" /></span><div><h1>{employee ? person?.name || 'Employee details' : admin ? 'Performance dashboard' : 'My work'}</h1>
       <p className="muted">Shift 10:00 AM–6:30 PM IST</p></div></div>
       {employee && <a href="./">Back to dashboard</a>}
       {!admin && <OfficeClock />}
@@ -1198,7 +1203,7 @@ export default function App() {
     }
   }
   return <>
-    <header><div className="shell header-content"><div className="brand"><span className="brand-logo"><img src="/gms-logo.webp" alt="GMS" /></span><span><strong>Employee Performance</strong><small>MR Engineers</small></span></div>
+    <header><div className="shell header-content"><div className="brand"><span className="brand-logo"><img src="/gms-logo-v2.webp" alt="GMS" /></span><span><strong>Employee Performance</strong><small>MR Engineers</small></span></div>
       {user && <div className="account"><div ref={setNotificationHost} className="notification-host" /><span className="account-name"><strong>{user.name}</strong><small>{user.role}</small></span>{!user.temporary && <button className="secondary" onClick={logout}>Sign out</button>}</div>}
     </div></header>
     <main className="shell">

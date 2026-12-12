@@ -485,3 +485,40 @@ meter::-moz-meter-bar { background: #c05512; }
   .login-brand-panel { min-height: 150px; }
   .split-login .login-logo { display: none; }
 }
+
+/* Keep the sign-in controls within shorter desktop viewports. */
+main.shell:has(.split-login) { padding-top: clamp(10px, 2.4vh, 24px); padding-bottom: 16px; }
+.split-login {
+  max-width: 790px; margin: 0 auto; gap: clamp(12px, 2.5vw, 24px);
+  padding: clamp(12px, 2vw, 19px); align-items: stretch;
+}
+.split-login .login-brand-panel {
+  min-height: 0; justify-content: center; padding: clamp(16px, 3vw, 26px);
+}
+.split-login .login-brand-panel strong { font-size: clamp(1.55rem, 3vw, 2.25rem); }
+.split-login .login-brand-panel p { margin-top: 8px; }
+.split-login .login-content { padding: 6px 8px; }
+.split-login h1 { font-size: clamp(1.55rem, 2.4vw, 2rem); margin-bottom: 9px; }
+.split-login .login-logo { margin-bottom: 4px; }
+.split-login label { margin-bottom: 8px; }
+.split-login button { min-height: 34px; padding: 5px 11px; font-size: .86rem; margin: 0 6px 0 0; }
+.split-login input { min-height: 38px; padding-block: 5px; }
+.split-login button.forgot-link {
+  display: block; min-height: 30px; padding: 3px 0; margin: 3px 0;
+  color: #8b3906; border-color: transparent; background: transparent; text-decoration: underline;
+}
+.split-login button.forgot-link:hover { color: #622700; background: transparent; }
+.split-login .google-sign-in { gap: 4px; }
+.google-sign-in a { display: flex; align-items: center; justify-content: center; gap: 8px; color: #37322e; background: #fff; }
+.split-login .google-sign-in a { padding: 6px 12px; }
+.split-login .google-sign-in-message { padding: 6px 9px; margin-bottom: 6px; font-size: .83rem; }
+@media (max-height: 650px) {
+  .header-content { min-height: 60px; }
+  .split-login .login-brand-panel .brand-logo { margin-bottom: 9px; }
+}
+@media (max-width: 650px) {
+  .split-login { max-width: 430px; }
+  .split-login .login-brand-panel { padding: 13px 16px; }
+  .split-login .login-brand-panel p { margin-bottom: 0; }
+  .split-login .login-brand-panel .brand-logo { margin-bottom: 5px; }
+}
