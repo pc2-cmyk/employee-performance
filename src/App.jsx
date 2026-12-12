@@ -372,15 +372,15 @@ function FillTask({ tasks, refresh, selected, onSelect }) {
   const task = available[index];
   useEffect(() => { setPunchStatus('Completed'); }, [task?.id]);
   const [feedback, setFeedback] = useState('');
-  return <section className="panel">
+  return <section className="panel task-entry">
     <div className="section-heading"><h2>Tasks to submit</h2><span className="count-label">{available.length} available</span></div>
     {feedback && <p role="status" className="submission-feedback">{feedback}</p>}
-    {task && <div className="task-stepper">
+    {task && available.length > 1 && <div className="task-stepper">
       <button type="button" className="secondary" disabled={index === 0} onClick={() => onSelect(available[index - 1].id)}>Previous</button>
       <span>Task {index + 1} of {available.length}</span>
       <button type="button" className="secondary" disabled={index === available.length - 1} onClick={() => onSelect(available[index + 1].id)}>Next</button>
     </div>}
-    {task ? <Form key={task.id} className="grid-form" submit="Submit task" canSubmit={!!task} action={async data => {
+    {task ? <Form key={task.id} className="task-entry-form" submit={available.length > 1 ? "Submit and go to next task" : "Submit task"} canSubmit={!!task} action={async data => {
       await api('tasks/' + task.id + '/progress', 'PATCH', { ...data, revision: task.revision });
       setFeedback(task.taskName + ' submitted. View it in My reports.');
       setSubmittedIds(ids => [...ids, task.id]);
@@ -388,15 +388,33 @@ function FillTask({ tasks, refresh, selected, onSelect }) {
       setPunchStatus('Completed');
       refresh();
     }}>
-      <strong className="task-submit-title">{task.taskName}</strong>
-      <Select label="Task status" name="punchStatus" value={punchStatus} onChange={event => setPunchStatus(event.target.value)}>
-        <option value="Completed">Completed</option><option>Pending</option>
-        <option value="On hold">On hold</option><option value="Carried forward">Carry forward</option>
-      </Select>
-      {punchStatus === 'Carried forward' && <Input label="Carry forward to" name="carryDate" type="date" />}
-      <Input label={punchStatus === 'Completed' ? 'Remarks (optional)' : 'Reason or remarks'} name="remarks" maxLength={2000} required={punchStatus !== 'Completed'} />
+      <div className="task-entry-heading">
+        <h3>{task.taskName}</h3>
+        <span>Assigned for <time dateTime={task.taskDate}>{officeCalendar.format(new Date(task.taskDate + 'T00:00:00Z'))}</time></span>
+      </div>
+      <fieldset className="task-status-options">
+        <legend>Task status</legend>
+        <div>
+          {[
+            ['Completed', 'Completed', 'done'],
+            ['Pending', 'Pending', 'pending'],
+            ['On hold', 'On hold', 'hold'],
+            ['Carried forward', 'Carry forward', 'forward']
+          ].map(([value, name, tone]) => <label className={'task-status-option task-tone-' + tone} key={value}>
+            <input type="radio" name="punchStatus" value={value} checked={punchStatus === value}
+              onChange={() => setPunchStatus(value)} />
+            <span>{name}</span>
+          </label>)}
+        </div>
+      </fieldset>
+      {punchStatus === 'Carried forward' && <div className="carry-date-field"><Input label="Carry forward to" name="carryDate" type="date" /></div>}
+      <label>
+        {punchStatus === 'Completed' ? 'Remarks (optional)' : 'Reason or remarks'}
+        <textarea name="remarks" rows={3} maxLength={2000} required={punchStatus !== 'Completed'}
+          placeholder={punchStatus === 'Completed' ? 'Add a note about the completed work' : 'Tell us why the task is still open'} />
+      </label>
       <details className="task-timing">
-        <summary>Work dates and optional times</summary>
+        <summary>Work dates &amp; time <small>Time is optional</small></summary>
         <div className="timing-fields">
       <Input label="From date (IST)" name="workStartDate" type="date" min={task?.taskDate} max={today()} defaultValue={today()} />
       <Input label="From time (IST, optional)" name="shiftStart" type="time" required={false} />
