@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { calendarPeriods, startOf, periodRange, taskFrequency, canPunchOn } from './periods.js';
 import React, { Fragment, useEffect, useState } from 'react';
 import { calculateEntryScore } from './scoring.js';
@@ -320,8 +321,15 @@ function TaskNotifications({ userId, tasks, onOpen }) {
     }
   }
 
-  return <details className="panel task-notifications">
-    <summary><strong>Notifications</strong> <span className="count-label" aria-live="polite">{unread.length} new</span></summary>
+  return <details className="task-notifications">
+    <summary className="notification-bell" aria-label={unread.length + ' unread task notifications'} title="Task notifications">
+      <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M18 8a6 6 0 0 0-12 0c0 6-2 7-2 8h16c0-1-2-2-2-8M10 20a2 2 0 0 0 4 0" />
+      </svg>
+      {unread.length > 0 && <span className="notification-badge" aria-hidden="true">{unread.length > 99 ? '99+' : unread.length}</span>}
+    </summary>
+    <div className="notification-dropdown">
+    <h2>Task notifications</h2>
     <div className="notification-actions">
       {alerts === 'default' && <button type="button" className="secondary" onClick={enableAlerts}>Enable browser alerts</button>}
       {alerts === 'granted' && <small>Browser alerts are on while this app is open.</small>}
@@ -330,11 +338,16 @@ function TaskNotifications({ userId, tasks, onOpen }) {
     </div>
     {message && <p role="status">{message}</p>}
     {tasks.length ? <ul className="notification-list">{tasks.map(task => <li key={task.id}>
-      <button type="button" className="secondary" onClick={() => { markRead([task.id]); onOpen(task.id); }}>
+      <button type="button" className="secondary" onClick={event => {
+        event.currentTarget.closest('details').open = false;
+        markRead([task.id]);
+        onOpen(task.id);
+      }}>
         {task.taskName}
       </button>
       <span>{read.has(task.id) ? 'Assigned' : 'New assignment'}</span>
     </li>)}</ul> : <p>No active assignments.</p>}
+    </div>
   </details>;
 }
 
@@ -917,7 +930,7 @@ function Holidays({ refresh }) {
   </section>;
 }
 
-function Dashboard({ user, personalView }) {
+function Dashboard({ user, personalView, notificationHost }) {
   const admin = user.role === 'Admin' && !personalView;
   const params = new URLSearchParams(admin ? location.search : '');
   const employee = params.get('employee') || '';
@@ -1058,12 +1071,12 @@ function Dashboard({ user, personalView }) {
           <summary>Add my task</summary>
           <TaskForm person={user} refresh={refresh} />
         </details>}
-        {!admin && <TaskNotifications userId={user.id} tasks={report.activeTasks ?? []} onOpen={id => {
+        {!admin && notificationHost && createPortal(<TaskNotifications userId={user.id} tasks={report.activeTasks ?? []} onOpen={id => {
           setSelectedTask(id);
           setReferenceDate(today());
           setPeriod('Daily');
           setMyView('submit');
-        }} />}
+        }} />, notificationHost)}
         {!admin && !showMyReports && <TodayOverview data={performance}
           available={report.activeTasks?.length ?? 0} onReports={() => setMyView('reports')} />}
         {!admin && !showMyReports && <FillTask tasks={report.activeTasks ?? report.tasks} refresh={refresh}
@@ -1104,6 +1117,7 @@ function Dashboard({ user, personalView }) {
 
 export default function App() {
   const [user, setUser] = useState(undefined);
+  const [notificationHost, setNotificationHost] = useState(null);
   const [personalView, setPersonalView] = useState(false);
   const [error, setError] = useState('');
   useEffect(() => { api('me').then(setUser).catch(failure => setError(failure.message)); }, []);
@@ -1119,7 +1133,7 @@ export default function App() {
   }
   return <>
     <header><div className="shell header-content"><div className="brand"><span className="brand-logo"><img src="/gms-logo.webp" alt="GMS" /></span><span><strong>Employee Performance</strong><small>MR Engineers</small></span></div>
-      {user && <div className="account"><span className="account-name"><strong>{user.name}</strong><small>{user.role}</small></span>{!user.temporary && <button className="secondary" onClick={logout}>Sign out</button>}</div>}
+      {user && <div className="account"><div ref={setNotificationHost} className="notification-host" /><span className="account-name"><strong>{user.name}</strong><small>{user.role}</small></span>{!user.temporary && <button className="secondary" onClick={logout}>Sign out</button>}</div>}
     </div></header>
     <main className="shell">
       {error && <p className="error" role="alert">{error}</p>}
@@ -1128,7 +1142,7 @@ export default function App() {
         <button type="button" className={personalView ? '' : 'secondary'} aria-pressed={personalView} onClick={() => setPersonalView(true)}>My Work</button>
       </nav>}
       {user === undefined ? (!error && <p>Loading…</p>) : !user || user.temporary ?
-        <Login key={user?.id || 'login'} user={user} setUser={setUser} logout={logout} /> : <Dashboard key={user.id + (personalView ? "-mine" : "")} user={user} personalView={personalView} />}
+        <Login key={user?.id || 'login'} user={user} setUser={setUser} logout={logout} /> : <Dashboard key={user.id + (personalView ? "-mine" : "")} user={user} personalView={personalView} notificationHost={notificationHost} />}
     </main>
   </>;
 }

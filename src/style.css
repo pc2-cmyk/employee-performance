@@ -264,3 +264,30 @@ input, select { border: 1px solid #cdd7ed; border-radius: 12px; min-height: 42px
   .office-clock { white-space: normal; }
   .today-overview > .section-heading { flex-wrap: wrap; }
 }
+
+.notification-host:empty { display: none; }
+.task-notifications { position: relative; }
+.task-notifications > .notification-bell {
+  display: grid; place-items: center; position: relative; list-style: none;
+  width: 42px; height: 42px; border-radius: 50%;
+  border: 1px solid var(--line); color: #334ab6; background: #edf0ff;
+}
+.task-notifications > .notification-bell::-webkit-details-marker { display: none; }
+.task-notifications[open] > .notification-bell, .notification-bell:hover { background: #e0e7ff; }
+.notification-badge {
+  position: absolute; top: -6px; right: -6px; padding: 1px 5px;
+  min-width: 19px; min-height: 19px; border-radius: 99px;
+  display: grid; place-items: center; background: #b62443; color: white; font-size: .72rem; font-weight: 750;
+}
+.notification-dropdown {
+  position: absolute; top: calc(100% + 10px); right: 0; z-index: 15;
+  width: min(380px, calc(100vw - 24px)); padding: 16px; border-radius: 17px;
+  max-height: min(450px, 70vh); overflow: auto; overscroll-behavior: contain;
+  background: var(--surface); border: 1px solid var(--line); box-shadow: 0 12px 28px #29365b26;
+}
+.notification-dropdown h2 { margin-bottom: 8px; }
+.notification-dropdown > p:last-child { margin-bottom: 0; }
+.notification-dropdown .notification-list button { text-align: left; overflow-wrap: anywhere; }
+@media (max-width: 600px) {
+  .notification-dropdown { position: fixed; top: 64px; right: 12px; }
+}
