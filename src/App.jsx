@@ -112,13 +112,39 @@ function Login({ user, setUser, logout }) {
   }[new URLSearchParams(location.search).get('google')];
   return <section className={'login panel' + (user ? '' : ' split-login')}>
     {!user && <aside className="login-brand-panel">
-      <span className="brand-logo"><img src="/gms-logo-v2.webp" alt="GMS" /></span>
+      <svg aria-hidden="true" focusable="false" viewBox="0 0 260 108" width="260" height="108"
+        style={{ width: '100%', maxWidth: 260, height: 'auto', alignSelf: 'flex-start', marginBottom: 14 }}>
+        <style>{`
+          @media (prefers-reduced-motion: no-preference) {
+            .login-chart-bar {
+              transform-box: fill-box;
+              transform-origin: center bottom;
+              animation: login-chart-grow 850ms cubic-bezier(.2,.8,.25,1) both;
+            }
+            .login-chart-line {
+              stroke-dasharray: 1;
+              animation: login-chart-draw 1s .35s ease-out both;
+            }
+          }
+          @keyframes login-chart-grow { from { transform: scaleY(.12); } to { transform: scaleY(1); } }
+          @keyframes login-chart-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+        `}</style>
+        <rect x="1" y="1" width="258" height="106" rx="16" fill="#fff" fillOpacity=".13" stroke="#fff" strokeOpacity=".35" />
+        <path d="M20 34H240 M20 58H240 M20 82H240" stroke="#fff" strokeOpacity=".25" />
+        <g fill="#fff" fillOpacity=".48">
+          {[18, 27, 23, 38, 46, 62].map((height, index) => (
+            <rect key={index} className="login-chart-bar" x={25 + index * 36} y={87 - height} width="20"
+              height={height} rx="5" style={{ animationDelay: `${index * 90}ms` }} />
+          ))}
+        </g>
+        <path className="login-chart-line" pathLength="1" d="M35 57L71 48L107 52L143 37L179 29L215 13"
+          fill="none" stroke="#fff" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
       <strong>Employee Performance</strong>
       <p>Submit tasks, view reports and track your points.</p>
     </aside>}
     <div className="login-content">
     {typeof googleMessage === 'string' && !user && <p role="status" className="google-sign-in-message">{googleMessage}</p>}
-    <span className="brand-logo login-logo"><img src="/gms-logo-v2.webp" alt="GMS" /></span>
     {resetComplete && <p role="status">Admin password updated. Sign in with the new password.</p>}
     <h1>{user ? 'Change your password' : 'Sign in'}</h1>
     {user && <p>Enter the temporary password for {user.email}, then choose a new password of at least {minimum} characters.</p>}
