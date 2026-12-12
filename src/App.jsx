@@ -75,6 +75,7 @@ function Login({ user, setUser, logout }) {
   const [forgot, setForgot] = useState(false);
   const [requested, setRequested] = useState(false);
   const [resetComplete, setResetComplete] = useState(false);
+  const [motionPaused, setMotionPaused] = useState(false);
   if (forgot && !user) return <section className="login panel">
     <span className="brand-logo login-logo"><img src="/gms-logo-v2.webp" alt="GMS" /></span>
     <h1>Forgot password?</h1>
@@ -113,37 +114,41 @@ function Login({ user, setUser, logout }) {
   return <section className={'login panel' + (user ? '' : ' split-login')}>
     {!user && <aside className="login-brand-panel">
       <svg aria-hidden="true" focusable="false" viewBox="0 0 260 108" width="260" height="108"
-        style={{ width: '100%', maxWidth: 260, height: 'auto', alignSelf: 'flex-start', marginBottom: 14 }}>
+        style={{ width: '100%', maxWidth: 260, height: 'auto', alignSelf: 'flex-start', marginBottom: 8 }}>
         <style>{`
+          .login-motion-toggle { display: none; }
           @media (prefers-reduced-motion: no-preference) {
-            .login-chart-bar {
-              transform-box: fill-box;
-              transform-origin: center bottom;
-              animation: login-chart-grow 850ms cubic-bezier(.2,.8,.25,1) both;
-            }
-            .login-chart-line {
-              stroke-dasharray: 1;
-              animation: login-chart-draw 1s .35s ease-out both;
-            }
+            .split-login button.login-motion-toggle { display: inline-flex; }
+            .login-checklist-tick { animation: login-checklist-complete 5s linear infinite both; }
           }
-          @keyframes login-chart-grow { from { transform: scaleY(.12); } to { transform: scaleY(1); } }
-          @keyframes login-chart-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+          @keyframes login-checklist-complete {
+            0%, 8%, 92%, 100% { opacity: 0; }
+            15%, 83% { opacity: 1; }
+          }
         `}</style>
-        <rect x="1" y="1" width="258" height="106" rx="16" fill="#fff" fillOpacity=".13" stroke="#fff" strokeOpacity=".35" />
-        <path d="M20 34H240 M20 58H240 M20 82H240" stroke="#fff" strokeOpacity=".25" />
-        <g fill="#fff" fillOpacity=".48">
-          {[18, 27, 23, 38, 46, 62].map((height, index) => (
-            <rect key={index} className="login-chart-bar" x={25 + index * 36} y={87 - height} width="20"
-              height={height} rx="5" style={{ animationDelay: `${index * 90}ms` }} />
-          ))}
-        </g>
-        <path className="login-chart-line" pathLength="1" d="M35 57L71 48L107 52L143 37L179 29L215 13"
-          fill="none" stroke="#fff" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+        <rect x="1" y="1" width="258" height="106" rx="16" fill="#fff" fillOpacity=".13" stroke="#fff" strokeOpacity=".4" />
+        {[0, 1, 2].map(index => (
+          <g key={index} transform={`translate(0 ${index * 27})`}>
+            <rect x="17" y="16" width="226" height="22" rx="8" fill="#fff" fillOpacity=".16" />
+            <rect x="26" y="20" width="14" height="14" rx="4" fill="none" stroke="#fff" strokeOpacity=".85" />
+            <rect x="51" y="24" width={[106, 134, 84][index]} height="6" rx="3" fill="#fff" fillOpacity=".7" />
+            <g className="login-checklist-tick" style={{ animationDelay: `${index * 0.6}s`, animationPlayState: motionPaused ? 'paused' : 'running' }}>
+              <rect x="26" y="20" width="14" height="14" rx="4" fill="#fff8ee" />
+              <path d="m29 27 3 3 5-6" fill="none" stroke="#9b3900" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+            </g>
+          </g>
+        ))}
       </svg>
+      <button type="button" className="login-motion-toggle"
+        style={{ alignSelf: 'flex-start', marginBottom: 10 }}
+        onClick={() => setMotionPaused(paused => !paused)}>
+        {motionPaused ? 'Resume animation' : 'Pause animation'}
+      </button>
       <strong>Employee Performance</strong>
       <p>Submit tasks, view reports and track your points.</p>
     </aside>}
     <div className="login-content">
+    {!user && <span className="brand-logo" style={{ marginBottom: 4 }}><img src="/gms-logo-v2.webp" alt="GMS" /></span>}
     {typeof googleMessage === 'string' && !user && <p role="status" className="google-sign-in-message">{googleMessage}</p>}
     {resetComplete && <p role="status">Admin password updated. Sign in with the new password.</p>}
     <h1>{user ? 'Change your password' : 'Sign in'}</h1>
@@ -1229,7 +1234,7 @@ export default function App() {
     }
   }
   return <>
-    <header><div className="shell header-content"><div className="brand"><span className="brand-logo"><img src="/gms-logo-v2.webp" alt="GMS" /></span><span><strong>Employee Performance</strong><small>MR Engineers</small></span></div>
+    <header><div className="shell header-content"><div className="brand">{user && <span className="brand-logo"><img src="/gms-logo-v2.webp" alt="GMS" /></span>}<span><strong>Employee Performance</strong><small>MR Engineers</small></span></div>
       {user && <div className="account"><div ref={setNotificationHost} className="notification-host" /><span className="account-name"><strong>{user.name}</strong><small>{user.role}</small></span>{!user.temporary && <button className="secondary" onClick={logout}>Sign out</button>}</div>}
     </div></header>
     <main className="shell">
