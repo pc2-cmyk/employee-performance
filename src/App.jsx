@@ -71,7 +71,23 @@ function Form({ children, action, submit = 'Save', className = '', clear = false
 function Login({ user, setUser, logout }) {
   const [visible, setVisible] = useState(false);
   const minimum = user?.role === 'Employee' ? 8 : 12;
-  const [reset, setReset] = useState(false);
+  const [reset, setReset] = useState(() => new URLSearchParams(location.search).get('admin-recovery') === '1');
+  const [forgot, setForgot] = useState(false);
+  const [requested, setRequested] = useState(false);
+  if (forgot && !user) return <section className="login panel">
+    <span className="brand-logo login-logo"><img src="/gms-logo.webp" alt="GMS" /></span>
+    <h1>Forgot password?</h1>
+    {requested ? <p role="status">If this email matches an employee account, your request is now in the admin dashboard. Your admin can share a temporary password with you.</p> : <>
+      <p>Enter your work email to ask your admin for a temporary password.</p>
+      <Form submit="Request password reset" action={async ({ email }) => {
+        await api('password-reset-request', 'POST', { email });
+        setRequested(true);
+      }}>
+        <Input label="Work email" name="email" type="email" autoComplete="username" />
+      </Form>
+    </>}
+    <button type="button" className="secondary" onClick={() => { setForgot(false); setRequested(false); }}>Back to sign in</button>
+  </section>;
   const [resetComplete, setResetComplete] = useState(false);
   if (reset && !user) return <section className="login panel">
     <h1>Reset admin password</h1>
@@ -89,6 +105,7 @@ function Login({ user, setUser, logout }) {
     <button type="button" className="secondary" onClick={() => setReset(false)}>Back to sign in</button>
   </section>;
   return <section className="login panel">
+    <span className="brand-logo login-logo"><img src="/gms-logo.webp" alt="GMS" /></span>
     {resetComplete && <p role="status">Admin password updated. Sign in with the new password.</p>}
     <h1>{user ? 'Change your password' : 'Sign in to Employee Performance'}</h1>
     {user && <p>Enter the temporary password for {user.email}, then choose a new password of at least {minimum} characters.</p>}
@@ -108,8 +125,8 @@ function Login({ user, setUser, logout }) {
         {visible ? 'Hide password' : 'Show password'}
       </button>
     </Form>
-    {!user && <button type="button" className="secondary" onClick={() => setReset(true)}>Reset admin password</button>}
-    {!user && <p className="muted">Use the email listed by your GMS admin. If you need a temporary password, contact your admin.</p>}
+    {!user && <button type="button" className="secondary" onClick={() => setForgot(true)}>Forgot password?</button>}
+
     {user && <button className="secondary" onClick={logout}>Sign out</button>}
   </section>;
 }
@@ -197,7 +214,7 @@ function PeopleForms({ people, accounts, refresh }) {
       <thead><tr><th>Name</th><th>Login email</th><th>Role</th><th>Password status</th><th>Action</th></tr></thead>
       <tbody>{accounts.map(account => <tr key={account.id}>
         <td>{account.name}</td><td>{account.email}</td><td>{account.role}</td>
-        <td>{account.archivedOn ? 'Archived' : account.temporary ? 'Temporary · Change on next sign-in' : 'Password set'}</td>
+        <td>{account.resetRequested ? <strong className="reset-requested">Password reset requested</strong> : account.archivedOn ? 'Archived' : account.temporary ? 'Temporary · Change on next sign-in' : 'Password set'}</td>
         <td>{account.role === 'Employee' && !account.archivedOn && <Form submit="Archive login" action={async () => {
           if (!window.confirm('Archive ' + account.email + '? Access will end. Previous task records will be kept.')) return;
           await api('employees/' + account.id + '/archive', 'PATCH', {});
@@ -1027,8 +1044,8 @@ function Dashboard({ user, personalView, notificationHost }) {
   }
   return <div className="workspace">
     <div className="section-heading page-title">
-      <div><h1>{employee ? person?.name || 'Employee details' : admin ? 'Performance dashboard' : 'My work'}</h1>
-      <p className="muted">Shift 10:00 AM–6:30 PM IST</p></div>
+      <div className="workspace-heading"><span className="brand-logo dashboard-logo"><img src="/gms-logo.webp" alt="GMS" /></span><div><h1>{employee ? person?.name || 'Employee details' : admin ? 'Performance dashboard' : 'My work'}</h1>
+      <p className="muted">Shift 10:00 AM–6:30 PM IST</p></div></div>
       {employee && <a href="./">Back to dashboard</a>}
       {!admin && <OfficeClock />}
     </div>

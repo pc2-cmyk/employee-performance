@@ -415,3 +415,9 @@ input, select { border: 1px solid #cdd7ed; border-radius: 12px; min-height: 42px
   .task-entry .task-stepper { justify-content: flex-start; }
   .task-entry-form > fieldset > button { width: 100%; }
 }
+
+.login-logo { margin-bottom: 10px; width: 70px; }
+.workspace-heading { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.workspace-heading .dashboard-logo { background: #fff; border-radius: 10px; }
+.reset-requested { color: #854b05; }
+@media (max-width: 480px) { .workspace-heading { gap: 8px; } }
