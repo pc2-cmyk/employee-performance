@@ -47,7 +47,7 @@ dd{font-size:1.35rem;font-weight:700;margin:0}
 .task[open] summary strong::before{content:"▾ "}
 .task-content{padding:12px;background:#f4f7fb;margin-bottom:12px;border-radius:8px}
 .error{color:#9a2424;margin-top:8px}
-@media(max-width:600px){.shell{padding-left:12px;padding-right:12px}.panel{padding:14px}.account span{display:none}.task summary{align-items:flex-start}}
+@media(max-width:600px){.shell{padding-left:12px;padding-right:12px}.panel{padding:14px}.account > .account-name{display:none}.task summary{align-items:flex-start}}
 .points-chart{margin:16px 0 22px;padding:14px;background:#f1f5fa;border-radius:8px}
 .points-chart figcaption{font-weight:700}
 .points-chart ul{list-style:none;margin:12px 0;padding:0;display:grid;gap:8px}
