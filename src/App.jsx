@@ -257,34 +257,62 @@ function ProgressForm({ task, refresh }) {
   </Form>;
 }
 
+const officeClock = new Intl.DateTimeFormat('en-IN', {
+  timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: true
+});
+const officeCalendar = new Intl.DateTimeFormat('en-IN', {
+  timeZone: 'Asia/Kolkata', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric'
+});
+
+function OfficeClock() {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  return <div className="office-clock">
+    <time dateTime={now.toISOString()}><strong>{officeClock.format(now)} IST</strong></time>
+    <span>{officeCalendar.format(now)}</span>
+  </div>;
+}
+
 function FillTask({ tasks, refresh }) {
   const [selected, setSelected] = useState('');
   const [punchStatus, setPunchStatus] = useState('Completed');
   const available = tasks.filter(item => !item.updatedAt && canPunchOn(item, today()));
   const task = available.find(item => String(item.id) === selected);
   const checklist = tasks;
+  const [feedback, setFeedback] = useState('');
   return <section className="panel">
-    <h2>My assigned tasks</h2>
+    <div className="section-heading"><h2>Tasks to submit</h2><span className="count-label">{available.length} available</span></div>
+    {feedback && <p role="status" className="submission-feedback">{feedback}</p>}
+    {available.length > 0 && <p className="muted">Choose a task, select its status, then submit it.</p>}
     {checklist.length > 0 && <ul className="task-checklist">
       {checklist.map(item => <li key={item.id}>
         <button type="button" className="secondary" aria-pressed={String(item.id) === selected}
-          disabled={!!item.updatedAt} onClick={() => { setSelected(String(item.id)); setPunchStatus('Completed'); }}>
+          disabled={!!item.updatedAt} onClick={() => { setSelected(String(item.id)); setPunchStatus('Completed'); setFeedback(''); }}>
           {item.taskName}
         </button>
         <span>{status(item)}</span>
       </li>)}
     </ul>}
-    {available.length ? <Form key={selected} className="grid-form" submit="Submit task" canSubmit={!!task} action={async data => {
+    {task ? <Form key={selected} className="grid-form" submit="Submit task" canSubmit={!!task} action={async data => {
       await api('tasks/' + task.id + '/progress', 'PATCH', { ...data, revision: task.revision });
+      setFeedback(task.taskName + ' submitted. View it in My reports.');
       setSelected('');
       setPunchStatus('Completed');
       refresh();
     }}>
-      <Select label="Task name" value={selected} onChange={event => { setSelected(event.target.value); setPunchStatus('Completed'); }}>
-        <option value="" disabled>Select a task</option>
-        {available.map(item => <option key={item.id} value={item.id}>{item.taskName} · {item.taskDate}</option>)}
+      <strong className="task-submit-title">{task.taskName}</strong>
+      <Select label="Task status" name="punchStatus" value={punchStatus} onChange={event => setPunchStatus(event.target.value)}>
+        <option value="Completed">Completed</option><option>Pending</option>
+        <option value="On hold">On hold</option><option value="Carried forward">Carry forward</option>
       </Select>
-      {task && <>
+      {punchStatus === 'Carried forward' && <Input label="Carry forward to" name="carryDate" type="date" />}
+      <Input label={punchStatus === 'Completed' ? 'Remarks (optional)' : 'Reason or remarks'} name="remarks" maxLength={2000} required={punchStatus !== 'Completed'} />
+      <details className="task-timing">
+        <summary>Work dates and optional times</summary>
+        <div className="timing-fields">
       <Input label="From date (IST)" name="workStartDate" type="date" min={task?.taskDate} max={today()} defaultValue={today()} />
       <Input label="From time (IST, optional)" name="shiftStart" type="time" required={false} />
       <Input label="Till date (IST)" name="completionDate" type="date" min={task?.taskDate} max={today()} defaultValue={today()} />
@@ -301,14 +329,9 @@ function FillTask({ tasks, refresh }) {
           }).format(now);
         }}>Use current IST time</button>
       </div>
-      <Select label="Status" name="punchStatus" value={punchStatus} onChange={event => setPunchStatus(event.target.value)}>
-        <option value="Completed">Done</option><option>Pending</option>
-        <option value="On hold">Hold</option><option value="Carried forward">Carry forward</option>
-      </Select>
-      {punchStatus === 'Carried forward' && <Input label="Carry forward to" name="carryDate" type="date" />}
-      <Input label="Remarks" name="remarks" maxLength={2000} required={punchStatus !== 'Completed'} />
-      </>}
-    </Form> : <p>No assigned tasks are waiting to be filled.</p>}
+        </div>
+      </details>
+    </Form> : !available.length && <p>No assigned tasks are waiting to be submitted.</p>}
   </section>;
 }
 
@@ -366,6 +389,23 @@ function ScoreCheck({ data, from, to }) {
   </details>;
 }
 
+function SubmissionChart({ tasks }) {
+  if (!tasks.length) return null;
+  const completed = tasks.filter(task => task.updatedAt && ['Done', 'Completed'].includes(status(task))).length;
+  const submitted = tasks.filter(task => task.updatedAt).length;
+  const groups = [
+    { name: 'Completed', count: completed, tone: 'done' },
+    { name: 'Other submitted', count: submitted - completed, tone: 'pending' },
+    { name: 'Not submitted', count: tasks.length - submitted, tone: 'open' }
+  ];
+  return <figure className="points-chart submission-chart">
+    <figcaption>Task status</figcaption>
+    <ul>{groups.map(({ name, count, tone }) => <li key={name} className={'status-' + tone}>
+      <span>{name}</span><meter aria-label={name} min={0} max={tasks.length} value={count} /><strong>{count}</strong>
+    </li>)}</ul>
+  </figure>;
+}
+
 function Reports({ data, from, to }) {
   if (!data.people.length) return <p>Create an employee account to begin.</p>;
   const grouped = new Map(data.people.map(person => [person.id, { person, tasks: [], audits: [] }]));
@@ -394,6 +434,7 @@ function Reports({ data, from, to }) {
       <div><dt>Employees with scores</dt><dd>{scored.length}</dd>
         <small>Of {rows.length} employees</small></div>
     </dl>
+    <SubmissionChart tasks={data.tasks} />
     <figure className="points-chart">
       <figcaption>Employee performance</figcaption>
       <p className="muted">Highest to lowest by performance percentage</p>
@@ -811,6 +852,8 @@ function Dashboard({ user, personalView }) {
   const [state, setState] = useState({});
   const [version, setVersion] = useState(0);
   const [tab, setTab] = useState('dashboard');
+  const [myView, setMyView] = useState('submit');
+  const showMyReports = !admin && myView === 'reports';
   const refresh = () => setVersion(value => value + 1);
   const query = new URLSearchParams({ from, to, ...(employee && { employee }), ...(personalView && { view: 'mine' }), ...(admin && tab === 'assign' && { schedules: '1' }), ...(admin && tab === 'marks' && { markAssignments: '1' }), ...(admin && tab === 'people' && { accounts: '1' }) }).toString();
 
@@ -836,7 +879,12 @@ function Dashboard({ user, personalView }) {
   const personal = performance && summary(performance.tasks, performance.audits);
   const doneCount = report?.tasks.filter(task => task.updatedAt && ['Done', 'Completed'].includes(status(task))).length;
 
-  const navigation = [['dashboard', 'Dashboard'], ['tasks', 'Master sheet'], ['marks', 'Task Marks'], ['detail', 'Detailed Report'], ['assign', 'Add employee task'], ['people', 'Employees'], ['audits', 'Mistake deductions'], ['holidays', 'Holidays']];
+  const navigation = [
+    ['Tasks & scoring', [['assign', 'Assign tasks'], ['marks', 'Task marks'], ['audits', 'Deductions']]],
+    ['Reports', [['dashboard', 'Dashboard'], ['detail', 'Detailed report'], ['tasks', 'Master sheet']]],
+    ['Team settings', [['people', 'Employees'], ['holidays', 'Holidays']]]
+  ];
+  const showDateFilters = showMyReports || (admin && (employee || ['dashboard', 'detail', 'tasks', 'assign', 'audits'].includes(tab)));
   function changePeriod(next) {
     setCustomFrom(from);
     setCustomTo(to);
@@ -847,11 +895,25 @@ function Dashboard({ user, personalView }) {
       <div><h1>{employee ? person?.name || 'Employee details' : admin ? 'Performance dashboard' : 'My work'}</h1>
       <p className="muted">Shift 10:00 AM–6:30 PM IST</p></div>
       {employee && <a href="./">Back to dashboard</a>}
+      {!admin && <OfficeClock />}
     </div>
-    {admin && !employee && <nav className="section-nav" aria-label="Admin sections">{navigation.map(([id, name]) =>
-      <button key={id} aria-current={tab === id ? 'page' : undefined} className={tab === id ? '' : 'secondary'} onClick={() => setTab(id)}>{name}</button>
-    )}</nav>}
-    <section className="panel report-filters" aria-label="Date filters">
+    {admin && !employee && <nav className="section-nav admin-nav" aria-label="Admin sections">
+      {navigation.map(([group, links]) => <div className="admin-nav-group" key={group} role="group" aria-label={group}>
+        <span>{group}</span>
+        <div>{links.map(([id, name]) => <button type="button" key={id} aria-current={tab === id ? 'page' : undefined}
+          className={tab === id ? '' : 'secondary'} onClick={() => setTab(id)}>{name}</button>)}</div>
+      </div>)}
+    </nav>}
+    {!admin && <nav className="workspace-switch" aria-label="My work sections">
+      <button type="button" aria-pressed={!showMyReports} className={showMyReports ? 'secondary' : ''} onClick={() => {
+        if (!showMyReports) return;
+        setReferenceDate(today());
+        setPeriod('Daily');
+        setMyView('submit');
+      }}>Submit a task</button>
+      <button type="button" aria-pressed={showMyReports} className={showMyReports ? '' : 'secondary'} onClick={() => setMyView('reports')}>My reports</button>
+    </nav>}
+    {showDateFilters && <section className="panel report-filters" aria-label="Date filters">
       <div className="period-control">
         <span>Report period</span>
         <div className="period-switch" role="group" aria-label="Report period">
@@ -874,14 +936,14 @@ function Dashboard({ user, personalView }) {
       </>}
       <button type="button" className="secondary" onClick={refresh}>Refresh</button>
       </div>
-    </section>
+    </section>}
     {(!from || !to || from > to) ? <p role="alert">Select a valid date range.</p> : !report ?
       <p role={state.query === query && state.error ? 'alert' : 'status'}>{(state.query === query && state.error) || 'Loading performance…'}</p> : <>
         {admin && !employee && tab === 'dashboard' && <>
           <Reports data={performance} from={from} to={to} />
           <ScoreCheck data={performance} from={from} to={to} />
         </>}
-        {(!admin || employee) && <section className="panel">
+        {(showMyReports || employee) && <section className="panel">
           <h2>Performance for selected dates</h2>
           <dl className="metrics">
             <div><dt>Performance</dt><dd>{pct(personal.total ? round(personal.net / personal.total * 100) : null)}</dd></div>
@@ -891,21 +953,22 @@ function Dashboard({ user, personalView }) {
             <div><dt>Done</dt><dd>{doneCount}</dd></div>
             <div><dt>Audit deduction</dt><dd>{personal.deduction}</dd></div>
           </dl>
+          <SubmissionChart tasks={performance.tasks} />
         </section>}
         {admin && person && <details className="panel">
           <summary>Add task for {person.name}</summary>
           <TaskForm person={person} refresh={refresh} />
         </details>}
-        {!admin && holidayDates.has(today()) && <p className="panel">
+        {!admin && !showMyReports && holidayDates.has(today()) && <p className="panel">
           Today is a holiday · {report.holidays.find(holiday => holiday.holidayDate === today())?.name}.
           Unsubmitted daily tasks are skipped and excluded from performance.
         </p>}
-        {personalView && <details className="panel">
+        {personalView && !showMyReports && <details className="panel">
           <summary>Add my task</summary>
           <TaskForm person={user} refresh={refresh} />
         </details>}
-        {!admin && <FillTask tasks={report.activeTasks ?? report.tasks} refresh={refresh} />}
-        {(!admin || employee) && <DailyTaskHistory data={performance} admin={admin} refresh={refresh} />}
+        {!admin && !showMyReports && <FillTask tasks={report.activeTasks ?? report.tasks} refresh={refresh} />}
+        {(showMyReports || employee) && <DailyTaskHistory data={performance} admin={admin} refresh={refresh} />}
         {admin && !employee && tab === 'marks' && <AssignmentMarks data={report} refresh={refresh} />}
         {admin && !employee && tab === 'detail' && <TaskMarks data={report} refresh={refresh} />}
         {admin && !employee && tab === 'tasks' && <TaskList data={report} admin={admin} refresh={refresh} />}
@@ -929,7 +992,7 @@ function Dashboard({ user, personalView }) {
         {admin && !employee && tab === 'audits' && <section className="panel"><h2>Record a mistake and deduct points</h2>
           {report.people.length ? <AuditForm people={report.people} refresh={refresh} /> : <p>Create an employee account first.</p>}
         </section>}
-        {((admin && tab === 'audits') || employee || !admin) && <section className="panel"><h2>Audit deductions</h2>
+        {((admin && tab === 'audits') || employee || showMyReports) && <section className="panel"><h2>Audit deductions</h2>
           {report.audits.length ? <ul>{report.audits.map(audit => <li key={audit.id}>
             {audit.auditDate} · {audit.cycle} · {admin && report.people.find(person => person.id === audit.userId)?.name + ' · '}
             {audit.description} · −{audit.penaltyPoints} pts

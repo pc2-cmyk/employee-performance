@@ -217,3 +217,26 @@ input, select { border: 1px solid #cdd7ed; border-radius: 12px; min-height: 42px
   .dashboard-report .points-chart li { grid-template-columns: minmax(55px, 1.25fr) minmax(12px, 1fr) auto 66px; gap: 6px; }
 }
 @media (prefers-reduced-motion: reduce) { button { transition: none; } }
+
+.admin-nav { align-items: flex-start; gap: 12px; padding: 10px 14px; }
+.admin-nav-group { display: grid; gap: 4px; }
+.admin-nav-group > span { padding-inline: 8px; color: var(--muted); font-size: .8rem; font-weight: 650; }
+.admin-nav-group > div { display: flex; flex-wrap: wrap; gap: 3px; }
+.office-clock { display: grid; gap: 2px; white-space: nowrap; color: var(--muted); font-size: .86rem; }
+.office-clock strong { color: var(--ink); font-size: 1.15rem; font-variant-numeric: tabular-nums; }
+.count-label, .submission-feedback { background: #e9f7ef; color: #155438; border-radius: 12px; padding: 6px 11px; }
+.task-submit-title, .task-timing { grid-column: 1 / -1; }
+.task-timing { border: 1px solid var(--line); border-radius: 12px; padding: 10px 13px; }
+.task-timing summary { cursor: pointer; color: #344ab8; font-weight: 650; }
+.timing-fields { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,160px),1fr)); gap: 10px; margin-top: 12px; }
+.submission-chart li, .dashboard-report .submission-chart li { grid-template-columns: minmax(112px, 1fr) minmax(40px, 3fr) 3ch; }
+.submission-chart li strong { text-align: right; }
+.submission-chart .status-done { --status-color: #21845b; }
+.submission-chart .status-pending { --status-color: #a96305; }
+.submission-chart .status-open { --status-color: #5269cf; }
+.submission-chart meter::-webkit-meter-optimum-value { background: var(--status-color); }
+.submission-chart meter::-moz-meter-bar { background: var(--status-color); }
+@media (max-width: 600px) {
+  .admin-nav { flex-wrap: wrap; overflow: visible; }
+  .workspace .page-title { flex-wrap: wrap; }
+}
