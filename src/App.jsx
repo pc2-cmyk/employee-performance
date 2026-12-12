@@ -288,7 +288,6 @@ function TaskNotifications({ userId, tasks, onOpen }) {
   const unread = tasks.filter(task => !read.has(task.id));
 
   useEffect(() => {
-    if (!tasks.length && known.current === null) return;
     const previous = known.current;
     known.current = new Set(tasks.map(task => task.id));
     if (!previous || alerts !== 'granted') return;
@@ -296,7 +295,7 @@ function TaskNotifications({ userId, tasks, onOpen }) {
     if (added.length) {
       try {
         new Notification('Employee Performance', {
-          body: added.length === 1 ? 'New task: ' + added[0].taskName : added.length + ' new tasks assigned.',
+          body: added.length === 1 ? 'A new task has been assigned.' : added.length + ' new tasks assigned.',
           tag: 'employee-performance-assignment'
         });
       } catch {
