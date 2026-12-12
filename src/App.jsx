@@ -74,6 +74,7 @@ function Login({ user, setUser, logout }) {
   const [reset, setReset] = useState(() => new URLSearchParams(location.search).get('admin-recovery') === '1');
   const [forgot, setForgot] = useState(false);
   const [requested, setRequested] = useState(false);
+  const [resetComplete, setResetComplete] = useState(false);
   if (forgot && !user) return <section className="login panel">
     <span className="brand-logo login-logo"><img src="/gms-logo.webp" alt="GMS" /></span>
     <h1>Forgot password?</h1>
@@ -88,7 +89,6 @@ function Login({ user, setUser, logout }) {
     </>}
     <button type="button" className="secondary" onClick={() => { setForgot(false); setRequested(false); }}>Back to sign in</button>
   </section>;
-  const [resetComplete, setResetComplete] = useState(false);
   if (reset && !user) return <section className="login panel">
     <h1>Reset admin password</h1>
     <p>Use the one-time recovery code from the GMS Vercel project owner.</p>
@@ -104,7 +104,20 @@ function Login({ user, setUser, logout }) {
     </Form>
     <button type="button" className="secondary" onClick={() => setReset(false)}>Back to sign in</button>
   </section>;
-  return <section className="login panel">
+  const googleMessage = {
+    setup: 'Google sign-in is awaiting setup. You can still sign in with email and password.',
+    retry: 'Google sign-in was interrupted. Please try again.',
+    account: 'Use the Google account that matches your registered work email.',
+    activate: 'Sign in with your temporary password once before using Google sign-in.'
+  }[new URLSearchParams(location.search).get('google')];
+  return <section className={'login panel' + (user ? '' : ' split-login')}>
+    {!user && <aside className="login-brand-panel">
+      <span className="brand-logo"><img src="/gms-logo.webp" alt="GMS" /></span>
+      <strong>Employee Performance</strong>
+      <p>Submit tasks, view reports and track your points.</p>
+    </aside>}
+    <div className="login-content">
+    {typeof googleMessage === 'string' && !user && <p role="status" className="google-sign-in-message">{googleMessage}</p>}
     <span className="brand-logo login-logo"><img src="/gms-logo.webp" alt="GMS" /></span>
     {resetComplete && <p role="status">Admin password updated. Sign in with the new password.</p>}
     <h1>{user ? 'Change your password' : 'Sign in to Employee Performance'}</h1>
@@ -127,7 +140,12 @@ function Login({ user, setUser, logout }) {
     </Form>
     {!user && <button type="button" className="secondary" onClick={() => setForgot(true)}>Forgot password?</button>}
 
+    {!user && <div className="google-sign-in">
+      <span>Or</span>
+      <a href="/api/google/start">Sign in with Google</a>
+    </div>}
     {user && <button className="secondary" onClick={logout}>Sign out</button>}
+    </div>
   </section>;
 }
 

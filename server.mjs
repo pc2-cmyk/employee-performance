@@ -246,7 +246,7 @@ function password(value, minimum = 12) {
 const sessionAge = 12 * 60 * 60;
 const sessionKey = token => createHash('sha256').update(token).digest('hex');
 const secure = process.env.GMS_SECURE_COOKIE !== '0';
-const cookie = (token, age) => `gms_session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${age}${secure ? '; Secure' : ''}`;
+const cookie = (token, age, sameSite = 'Strict') => `gms_session=${token}; HttpOnly; SameSite=${sameSite}; Path=/; Max-Age=${age}${secure ? '; Secure' : ''}`;
 const loginAttempts = new Map();
 const cleanup = setInterval(() => {
   const now = Date.now();
@@ -331,8 +331,73 @@ function pausedAssignment(dateExpression) {
   )`;
 }
 
+const googleClientId = process.env.GMS_GOOGLE_CLIENT_ID;
+const googleClientSecret = process.env.GMS_GOOGLE_CLIENT_SECRET;
+const googleCallback = (process.env.GMS_ORIGIN || 'https://employee-performance-black.vercel.app').replace(/\/$/, '') + '/api/google/callback';
+
+function googleCookie(value, age) {
+  return `gms_google_flow=${value}; HttpOnly; SameSite=Lax; Path=/api/google; Max-Age=${age}${secure ? '; Secure' : ''}`;
+}
+
+function redirect(res, location) {
+  res.writeHead(303, { Location: location, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
+  res.end();
+}
+
+async function googleSignIn(req, res, url) {
+  if (!googleClientId || !googleClientSecret) return redirect(res, '/?google=setup');
+  if (url.pathname === '/api/google/start') {
+    const state = randomBytes(32).toString('hex');
+    const verifier = randomBytes(32).toString('base64url');
+    const authorize = new URL('https://accounts.google.com/o/oauth2/v2/auth');
+    authorize.search = new URLSearchParams({
+      client_id: googleClientId, redirect_uri: googleCallback, response_type: 'code',
+      scope: 'openid email', state, prompt: 'select_account',
+      code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256'
+    }).toString();
+    res.setHeader('Set-Cookie', googleCookie(state + '.' + verifier, 600));
+    return redirect(res, authorize.href);
+  }
+  const flow = /(?:^|;\s*)gms_google_flow=([a-f0-9]{64})\.([A-Za-z0-9_-]{43})(?:;|$)/.exec(req.headers.cookie || '');
+  res.setHeader('Set-Cookie', googleCookie('', 0));
+  const state = url.searchParams.get('state');
+  const code = url.searchParams.get('code');
+  if (!flow || !code || !state || !/^[a-f0-9]{64}$/.test(state) ||
+      !timingSafeEqual(Buffer.from(flow[1]), Buffer.from(state))) return redirect(res, '/?google=retry');
+  try {
+    const exchange = await fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST', signal: AbortSignal.timeout(8000),
+      body: new URLSearchParams({ code, client_id: googleClientId, client_secret: googleClientSecret,
+        redirect_uri: googleCallback, grant_type: 'authorization_code', code_verifier: flow[2] })
+    });
+    if (!exchange.ok) return redirect(res, '/?google=retry');
+    const { access_token: accessToken } = await exchange.json();
+    if (typeof accessToken !== 'string' || !accessToken) return redirect(res, '/?google=retry');
+    const identity = await fetch('https://openidconnect.googleapis.com/v1/userinfo', {
+      headers: { Authorization: 'Bearer ' + accessToken }, signal: AbortSignal.timeout(8000)
+    });
+    if (!identity.ok) return redirect(res, '/?google=retry');
+    const google = await identity.json();
+    const address = typeof google.email === 'string' ? google.email.toLowerCase() : '';
+    const domain = address.split('@')[1];
+    // Google is authoritative for Gmail and for emails on the matching Workspace domain.
+    if (google.email_verified !== true || !domain ||
+        (domain !== 'gmail.com' && google.hd?.toLowerCase() !== domain)) return redirect(res, '/?google=account');
+    const account = await one('SELECT id,temporary FROM users WHERE email=? AND archivedOn IS NULL', address);
+    if (!account) return redirect(res, '/?google=account');
+    if (account.temporary) return redirect(res, '/?google=activate');
+    const token = randomBytes(32).toString('hex');
+    await run('INSERT INTO sessions VALUES(?,?,?)', sessionKey(token), account.id, Date.now() + sessionAge * 1000);
+    res.setHeader('Set-Cookie', [googleCookie('', 0), cookie(token, sessionAge, 'Lax')]);
+    return redirect(res, '/');
+  } catch {
+    return redirect(res, '/?google=retry');
+  }
+}
+
 async function api(req, res, url) {
   const route = req.method + ' ' + url.pathname;
+  if (route === 'GET /api/google/start' || route === 'GET /api/google/callback') return googleSignIn(req, res, url);
   if (req.method !== 'GET' && req.headers.origin) {
     const origin = process.env.GMS_ORIGIN || `${secure ? 'https' : 'http'}://${req.headers.host}`;
     if (req.headers.origin !== origin) fail(403, 'Request origin is not allowed.');
