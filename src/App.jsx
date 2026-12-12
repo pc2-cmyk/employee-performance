@@ -465,6 +465,26 @@ function SubmissionChart({ tasks }) {
   </figure>;
 }
 
+function TodayOverview({ data, available, onReports }) {
+  const date = today();
+  const tasks = data.tasks.filter(task => task.taskDate === date);
+  const audits = data.audits.filter(audit => audit.auditDate === date);
+  const { net, total, deduction, updated } = summary(tasks, audits);
+  return <section className="panel today-overview">
+    <div className="section-heading">
+      <h2>Today at a glance</h2>
+      <button type="button" className="secondary" onClick={onReports}>View my reports</button>
+    </div>
+    <dl className="metrics">
+      <div><dt>Tasks ready to submit</dt><dd>{available}</dd></div>
+      <div><dt>Today's submissions</dt><dd>{updated} / {tasks.length}</dd></div>
+      <div><dt>Today's points</dt><dd>{net} / {total}</dd></div>
+      <div><dt>Today's deductions</dt><dd>{deduction}</dd></div>
+    </dl>
+    {tasks.length > 0 ? <SubmissionChart tasks={tasks} /> : <p className="muted">No tasks scheduled for today.</p>}
+  </section>;
+}
+
 function Reports({ data, from, to }) {
   if (!data.people.length) return <p>Create an employee account to begin.</p>;
   const grouped = new Map(data.people.map(person => [person.id, { person, tasks: [], audits: [] }]));
@@ -1044,6 +1064,8 @@ function Dashboard({ user, personalView }) {
           setPeriod('Daily');
           setMyView('submit');
         }} />}
+        {!admin && !showMyReports && <TodayOverview data={performance}
+          available={report.activeTasks?.length ?? 0} onReports={() => setMyView('reports')} />}
         {!admin && !showMyReports && <FillTask tasks={report.activeTasks ?? report.tasks} refresh={refresh}
           selected={selectedTask} onSelect={setSelectedTask} />}
         {(showMyReports || employee) && <DailyTaskHistory data={performance} admin={admin} refresh={refresh} />}

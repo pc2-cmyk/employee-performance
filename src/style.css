@@ -248,3 +248,19 @@ input, select { border: 1px solid #cdd7ed; border-radius: 12px; min-height: 42px
 .notification-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; }
 .notification-list li { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .notification-list li span { color: var(--muted); font-size: .84rem; }
+
+.office-clock {
+  padding: 10px 17px;
+  border: 1px solid var(--line);
+  border-radius: 15px;
+  background: var(--surface);
+}
+.office-clock strong { font-size: clamp(1.25rem, 2.8vw, 1.9rem); font-weight: 800; }
+.office-clock > span { font-size: clamp(.95rem, 1.65vw, 1.12rem); font-weight: 700; color: var(--ink); }
+.today-overview .submission-chart { margin-bottom: 0; }
+.today-overview .metrics { margin-top: 9px; }
+.today-overview > .muted { margin-top: 12px; margin-bottom: 0; }
+@media (max-width: 480px) {
+  .office-clock { white-space: normal; }
+  .today-overview > .section-heading { flex-wrap: wrap; }
+}
