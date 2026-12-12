@@ -69,6 +69,7 @@ function Form({ children, action, submit = 'Save', className = '', clear = false
 
 function Login({ user, setUser, logout }) {
   const [visible, setVisible] = useState(false);
+  const minimum = user?.role === 'Employee' ? 8 : 12;
   const [reset, setReset] = useState(false);
   const [resetComplete, setResetComplete] = useState(false);
   if (reset && !user) return <section className="login panel">
@@ -89,15 +90,15 @@ function Login({ user, setUser, logout }) {
   return <section className="login panel">
     {resetComplete && <p role="status">Admin password updated. Sign in with the new password.</p>}
     <h1>{user ? 'Change your password' : 'Sign in to GMS'}</h1>
-    {user && <p>Enter the temporary password for {user.email}, then choose a new password of at least 12 characters.</p>}
+    {user && <p>Enter the temporary password for {user.email}, then choose a new password of at least {minimum} characters.</p>}
     <Form submit={user ? 'Set password' : 'Sign in'} action={async data => {
       if (user && data.next !== data.confirm) throw new Error('New passwords do not match.');
       setUser(await api(user ? 'password' : 'login', 'POST', user ? { current: data.current, next: data.next } : data));
     }}>
       {user ? <>
         <Input label="Temporary password" name="current" type={visible ? "text" : "password"} autoComplete="current-password" />
-        <Input label="New password" name="next" type={visible ? "text" : "password"} minLength={12} maxLength={128} autoComplete="new-password" />
-        <Input label="Confirm new password" name="confirm" type={visible ? "text" : "password"} minLength={12} maxLength={128} autoComplete="new-password" />
+        <Input label="New password" name="next" type={visible ? "text" : "password"} minLength={minimum} maxLength={128} autoComplete="new-password" />
+        <Input label="Confirm new password" name="confirm" type={visible ? "text" : "password"} minLength={minimum} maxLength={128} autoComplete="new-password" />
       </> : <>
         <Input label="Email ID" name="email" type="email" autoComplete="username" />
         <Input label="Password" name="password" type={visible ? "text" : "password"} autoComplete="current-password" />
@@ -187,6 +188,7 @@ function AuditForm({ people, refresh }) {
 }
 
 function PeopleForms({ people, accounts, refresh }) {
+  const [newRole, setNewRole] = useState('Employee');
   const [notice, setNotice] = useState('');
   return <>
     <h3>Login accounts</h3>
@@ -204,12 +206,12 @@ function PeopleForms({ people, accounts, refresh }) {
       </tr>)}</tbody>
     </table></div>
     <h3>Create a login</h3>
-    <p className="muted">Temporary passwords must be at least 12 characters. Share the temporary password privately with the employee.</p>
+    <p className="muted">Employee temporary passwords need at least 8 characters. Admin temporary passwords need at least 12. Share the temporary password privately with the employee.</p>
     <Form className="grid-form" clear submit="Create account" action={async data => { setNotice(''); await api('accounts', 'POST', data); setNotice('Login created for ' + data.email.trim()); refresh(); }}>
       <Input label="Full name" name="name" maxLength={200} />
-      <Select label="Role" name="role"><option>Employee</option><option>Admin</option></Select>
+      <Select label="Role" name="role" value={newRole} onChange={event => setNewRole(event.target.value)}><option>Employee</option><option>Admin</option></Select>
       <Input label="Email ID" name="email" type="email" />
-      <Input label="Temporary password" name="password" type="password" minLength={12} maxLength={128} autoComplete="new-password" />
+      <Input label="Temporary password" name="password" type="password" minLength={newRole === 'Employee' ? 8 : 12} maxLength={128} autoComplete="new-password" />
     </Form>
     {!!people.length && <>
       <h3>Reset employee password</h3>
@@ -220,7 +222,7 @@ function PeopleForms({ people, accounts, refresh }) {
         refresh();
       }}>
         <EmployeeSelect people={people} />
-        <Input label="New temporary password" name="password" type="password" minLength={12} maxLength={128} autoComplete="new-password" />
+        <Input label="New temporary password" name="password" type="password" minLength={8} maxLength={128} autoComplete="new-password" />
       </Form>
     </>}
     {notice && <p role="status">{notice}</p>}

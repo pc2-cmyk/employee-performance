@@ -238,8 +238,8 @@ function email(value) {
   if (typeof value !== 'string' || value.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim())) fail(400, 'Enter a valid email address.');
   return value.trim().toLowerCase();
 }
-function password(value) {
-  if (typeof value !== 'string' || value.length < 12 || value.length > 128) fail(400, 'Use 12 to 128 characters for the password.');
+function password(value, minimum = 12) {
+  if (typeof value !== 'string' || value.length < minimum || value.length > 128) fail(400, 'Use ' + minimum + ' to 128 characters for the password.');
   return value;
 }
 const sessionAge = 12 * 60 * 60;
@@ -385,7 +385,7 @@ async function api(req, res, url) {
   if (route === 'POST /api/password') {
     const input = await body(req);
     if (typeof input.current !== 'string' || input.current.length > 128 || !checkPassword(input.current, user.password)) fail(400, 'Current password is incorrect.');
-    const next = password(input.next);
+    const next = password(input.next, user.role === 'Employee' ? 8 : 12);
     if (next === input.current) fail(400, 'Choose a different password.');
     await run('UPDATE users SET password=?, temporary=0 WHERE id=?', passwordHash(next), user.id);
     await run('DELETE FROM sessions WHERE userId=? AND token<>?', user.id, key);
@@ -576,7 +576,7 @@ async function api(req, res, url) {
     if (await one('SELECT id FROM users WHERE email=?', address)) fail(409, 'An account already uses this email.');
     if (!['Employee', 'Admin'].includes(input.role)) fail(400, 'Select a role.');
     await run('INSERT INTO users(email,name,password,role) VALUES(?,?,?,?)',
-      address, label(input.name, 'name'), passwordHash(password(input.password)), input.role);
+      address, label(input.name, 'name'), passwordHash(password(input.password, input.role === 'Employee' ? 8 : 12)), input.role);
     return send(res, {}, 201);
   }
   const archiveEmployee = /^\/api\/employees\/(\d+)\/archive$/.exec(url.pathname);
@@ -593,7 +593,7 @@ async function api(req, res, url) {
   if (req.method === 'PATCH' && reset) {
     const id = await employee(Number(reset[1]), false);
     const input = await body(req);
-    await run('UPDATE users SET password=?, temporary=1 WHERE id=?', passwordHash(password(input.password)), id);
+    await run('UPDATE users SET password=?, temporary=1 WHERE id=?', passwordHash(password(input.password, 8)), id);
     await run('DELETE FROM sessions WHERE userId=?', id);
     return send(res, {});
   }
