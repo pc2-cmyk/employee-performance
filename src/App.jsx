@@ -89,7 +89,7 @@ function Login({ user, setUser, logout }) {
   </section>;
   return <section className="login panel">
     {resetComplete && <p role="status">Admin password updated. Sign in with the new password.</p>}
-    <h1>{user ? 'Change your password' : 'Sign in to GMS'}</h1>
+    <h1>{user ? 'Change your password' : 'Sign in to Employee Performance'}</h1>
     {user && <p>Enter the temporary password for {user.email}, then choose a new password of at least {minimum} characters.</p>}
     <Form submit={user ? 'Set password' : 'Sign in'} action={async data => {
       if (user && data.next !== data.confirm) throw new Error('New passwords do not match.');
@@ -837,24 +837,32 @@ function Dashboard({ user, personalView }) {
   const doneCount = report?.tasks.filter(task => task.updatedAt && ['Done', 'Completed'].includes(status(task))).length;
 
   const navigation = [['dashboard', 'Dashboard'], ['tasks', 'Master sheet'], ['marks', 'Task Marks'], ['detail', 'Detailed Report'], ['assign', 'Add employee task'], ['people', 'Employees'], ['audits', 'Mistake deductions'], ['holidays', 'Holidays']];
-  const overview = admin && !employee && tab === 'dashboard';
-  return <div className={overview ? 'dashboard-overview' : undefined}>
+  function changePeriod(next) {
+    setCustomFrom(from);
+    setCustomTo(to);
+    setPeriod(next);
+  }
+  return <div className="workspace">
     <div className="section-heading page-title">
       <div><h1>{employee ? person?.name || 'Employee details' : admin ? 'Performance dashboard' : 'My work'}</h1>
       <p className="muted">Shift 10:00 AM–6:30 PM IST</p></div>
       {employee && <a href="./">Back to dashboard</a>}
     </div>
-    {admin && !employee && <nav aria-label="Admin sections">{navigation.map(([id, name]) =>
+    {admin && !employee && <nav className="section-nav" aria-label="Admin sections">{navigation.map(([id, name]) =>
       <button key={id} aria-current={tab === id ? 'page' : undefined} className={tab === id ? '' : 'secondary'} onClick={() => setTab(id)}>{name}</button>
     )}</nav>}
-    <section className="toolbar panel" aria-label="Date filters">
-      <Select label="Period" value={period} onChange={event => {
-        setCustomFrom(from);
-        setCustomTo(to);
-        setPeriod(event.target.value);
-      }}>
-        {[...calendarPeriods, 'From date to today', 'Custom'].map(option => <option key={option}>{option}</option>)}
-      </Select>
+    <section className="panel report-filters" aria-label="Date filters">
+      <div className="period-control">
+        <span>Report period</span>
+        <div className="period-switch" role="group" aria-label="Report period">
+          {[...calendarPeriods, 'From date to today', 'Custom'].map(option =>
+            <button type="button" key={option} aria-pressed={period === option}
+              className={period === option ? '' : 'secondary'} onClick={() => changePeriod(option)}>
+              {option}
+            </button>)}
+        </div>
+      </div>
+      <div className="filter-dates">
       {calendar ? <>
         <Input label={period === 'Daily' ? 'Date' : 'Date within period'} type="date" value={referenceDate}
           onChange={event => setReferenceDate(event.target.value)} />
@@ -864,7 +872,8 @@ function Dashboard({ user, personalView }) {
         <Input label="To date" type="date" value={to} disabled={period === 'From date to today'}
           onChange={event => setCustomTo(event.target.value)} />
       </>}
-      <button className="secondary" onClick={refresh}>Refresh</button>
+      <button type="button" className="secondary" onClick={refresh}>Refresh</button>
+      </div>
     </section>
     {(!from || !to || from > to) ? <p role="alert">Select a valid date range.</p> : !report ?
       <p role={state.query === query && state.error ? 'alert' : 'status'}>{(state.query === query && state.error) || 'Loading performance…'}</p> : <>
@@ -946,12 +955,12 @@ export default function App() {
     }
   }
   return <>
-    <header><div className="shell header-content"><div className="brand"><b>GMS</b><span>MR ENGINEERS</span></div>
-      {user && <div className="account"><span>{user.name} · {user.role}</span>{!user.temporary && <button className="secondary" onClick={logout}>Sign out</button>}</div>}
+    <header><div className="shell header-content"><div className="brand"><span className="brand-logo"><img src="/gms-logo.webp" alt="GMS" /></span><span><strong>Employee Performance</strong><small>MR Engineers</small></span></div>
+      {user && <div className="account"><span className="account-name"><strong>{user.name}</strong><small>{user.role}</small></span>{!user.temporary && <button className="secondary" onClick={logout}>Sign out</button>}</div>}
     </div></header>
     <main className="shell">
       {error && <p className="error" role="alert">{error}</p>}
-      {user?.personalWork && !user.temporary && <nav aria-label="Workspace view">
+      {user?.personalWork && !user.temporary && <nav className="workspace-switch" aria-label="Workspace view">
         <button type="button" className={personalView ? 'secondary' : ''} aria-pressed={!personalView} onClick={() => setPersonalView(false)}>Admin Dashboard</button>
         <button type="button" className={personalView ? '' : 'secondary'} aria-pressed={personalView} onClick={() => setPersonalView(true)}>My Work</button>
       </nav>}
