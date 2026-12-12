@@ -69,7 +69,25 @@ function Form({ children, action, submit = 'Save', className = '', clear = false
 
 function Login({ user, setUser, logout }) {
   const [visible, setVisible] = useState(false);
+  const [reset, setReset] = useState(false);
+  const [resetComplete, setResetComplete] = useState(false);
+  if (reset && !user) return <section className="login panel">
+    <h1>Reset admin password</h1>
+    <p>Use the one-time recovery code from the GMS Vercel project owner.</p>
+    <Form submit="Set new admin password" action={async ({ code, next, confirm }) => {
+      if (next !== confirm) throw new Error('New passwords do not match.');
+      await api('admin/password-reset', 'POST', { code: code.trim(), next });
+      setReset(false);
+      setResetComplete(true);
+    }}>
+      <Input label="Recovery code" name="code" type="password" maxLength={64} autoComplete="off" />
+      <Input label="New password" name="next" type="password" minLength={12} maxLength={128} autoComplete="new-password" />
+      <Input label="Confirm new password" name="confirm" type="password" minLength={12} maxLength={128} autoComplete="new-password" />
+    </Form>
+    <button type="button" className="secondary" onClick={() => setReset(false)}>Back to sign in</button>
+  </section>;
   return <section className="login panel">
+    {resetComplete && <p role="status">Admin password updated. Sign in with the new password.</p>}
     <h1>{user ? 'Change your password' : 'Sign in to GMS'}</h1>
     {user && <p>Enter the temporary password for {user.email}, then choose a new password of at least 12 characters.</p>}
     <Form submit={user ? 'Set password' : 'Sign in'} action={async data => {
@@ -88,6 +106,7 @@ function Login({ user, setUser, logout }) {
         {visible ? 'Hide password' : 'Show password'}
       </button>
     </Form>
+    {!user && <button type="button" className="secondary" onClick={() => setReset(true)}>Reset admin password</button>}
     {!user && <p className="muted">Use the email listed by your GMS admin. If you need a temporary password, contact your admin.</p>}
     {user && <button className="secondary" onClick={logout}>Sign out</button>}
   </section>;
