@@ -44,6 +44,12 @@ Keep this app in the existing employee-performance repository. Set the Vercel pr
 
 GitHub Pages cannot run the API. The previous static deployment workflow is retired. When applying this ZIP over an existing checkout, delete `.github/workflows/deploy.yml` as part of the update.
 
+## Password reset by email
+
+Set `GMS_ORIGIN` to the public HTTPS URL, `GMS_RESEND_API_KEY` to a Resend sending key, and `GMS_RESET_FROM` to a sender on a domain verified in Resend. Keep the key in server environment variables. Redeploy after setting them. Use a separate key and sender for preview deployments if email delivery is required there.
+
+On the sign-in page, choose **Forgot password?** and enter the existing GMS login email. The reset link expires after 15 minutes. Completing a reset ends the account's existing sessions. The same flow works for Admin and Employee accounts.
+
 ## Container deployment with SQLite
 
 The Dockerfile serves both frontend and API. Mount a persistent volume at `/app/data` writable by UID 1000 and serve the container over HTTPS. Configure the bootstrap variables and set `GMS_ORIGIN` to the public URL. Use a single app instance with SQLite.

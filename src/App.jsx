@@ -67,10 +67,44 @@ function Form({ children, action, submit = 'Save', className = '', clear = false
   </form>;
 }
 
-function Login({ user, setUser, logout }) {
+function resetTokenFromLocation() {
+  return new URLSearchParams(location.hash.slice(1)).get('reset-password');
+}
+
+function PasswordReset({ token, back, completed }) {
+  const [message, setMessage] = useState('');
+  if (message) return <section className="login panel">
+    <h1>Check your email</h1>
+    <p role="status">{message}</p>
+    <button type="button" className="secondary" onClick={back}>Back to sign in</button>
+  </section>;
+
+  return <section className="login panel">
+    <h1>{token === null ? 'Reset your password' : 'Choose a new password'}</h1>
+    <Form submit={token === null ? 'Send reset link' : 'Set new password'} action={async data => {
+      if (token === null) {
+        await api('password-reset/request', 'POST', data);
+        setMessage('If an active GMS account matches that email, a reset link will be sent.');
+      } else {
+        if (data.next !== data.confirm) throw new Error('New passwords do not match.');
+        await api('password-reset/complete', 'POST', { token, next: data.next });
+        completed();
+      }
+    }}>
+      {token === null ? <Input label="Email ID" name="email" type="email" autoComplete="username" /> : <>
+        <Input label="New password" name="next" type="password" minLength={12} maxLength={128} autoComplete="new-password" />
+        <Input label="Confirm new password" name="confirm" type="password" minLength={12} maxLength={128} autoComplete="new-password" />
+      </>}
+    </Form>
+    <button type="button" className="secondary" onClick={back}>Back to sign in</button>
+  </section>;
+}
+
+function Login({ user, setUser, logout, forgotPassword, notice }) {
   const [visible, setVisible] = useState(false);
   return <section className="login panel">
     <h1>{user ? 'Change your password' : 'Sign in to GMS'}</h1>
+    {notice && <p role="status">{notice}</p>}
     {user && <p>Enter the temporary password for {user.email}, then choose a new password of at least 12 characters.</p>}
     <Form submit={user ? 'Set password' : 'Sign in'} action={async data => {
       if (user && data.next !== data.confirm) throw new Error('New passwords do not match.');
@@ -88,7 +122,7 @@ function Login({ user, setUser, logout }) {
         {visible ? 'Hide password' : 'Show password'}
       </button>
     </Form>
-    {!user && <p className="muted">Use the email listed by your GMS admin. If you need a temporary password, contact your admin.</p>}
+    {!user && <button type="button" className="secondary" onClick={forgotPassword}>Forgot password?</button>}
     {user && <button className="secondary" onClick={logout}>Sign out</button>}
   </section>;
 }
@@ -912,6 +946,14 @@ function Dashboard({ user, personalView }) {
 export default function App() {
   const [user, setUser] = useState(undefined);
   const [personalView, setPersonalView] = useState(false);
+  const [resetToken, setResetToken] = useState(resetTokenFromLocation);
+  const [requestReset, setRequestReset] = useState(false);
+  const [notice, setNotice] = useState('');
+  function closeReset() {
+    if (resetToken !== null) history.replaceState(null, '', location.pathname + location.search);
+    setResetToken(null);
+    setRequestReset(false);
+  }
   const [error, setError] = useState('');
   useEffect(() => { api('me').then(setUser).catch(failure => setError(failure.message)); }, []);
   async function logout() {
@@ -934,8 +976,16 @@ export default function App() {
         <button type="button" className={personalView ? 'secondary' : ''} aria-pressed={!personalView} onClick={() => setPersonalView(false)}>Admin Dashboard</button>
         <button type="button" className={personalView ? '' : 'secondary'} aria-pressed={personalView} onClick={() => setPersonalView(true)}>My Work</button>
       </nav>}
-      {user === undefined ? (!error && <p>Loading…</p>) : !user || user.temporary ?
-        <Login key={user?.id || 'login'} user={user} setUser={setUser} logout={logout} /> : <Dashboard key={user.id + (personalView ? "-mine" : "")} user={user} personalView={personalView} />}
+      {resetToken !== null || requestReset ? <PasswordReset token={resetToken} back={closeReset} completed={() => {
+        closeReset();
+        setUser(null);
+        setPersonalView(false);
+        setError('');
+        setNotice('Password updated. Sign in with your new password.');
+      }} /> : user === undefined ? (!error && <p>Loading…</p>) : !user || user.temporary ?
+        <Login key={user?.id || 'login'} user={user} setUser={setUser} logout={logout} notice={notice}
+          forgotPassword={() => { setNotice(''); setRequestReset(true); }} /> :
+        <Dashboard key={user.id + (personalView ? "-mine" : "")} user={user} personalView={personalView} />}
     </main>
   </>;
 }
