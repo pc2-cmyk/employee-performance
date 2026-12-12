@@ -276,30 +276,90 @@ function OfficeClock() {
   </div>;
 }
 
-function FillTask({ tasks, refresh }) {
-  const [selected, setSelected] = useState('');
+function TaskNotifications({ userId, tasks, onOpen }) {
+  const readKey = 'employee-performance:task-notifications:' + userId;
+  const [read, setRead] = useState(() => {
+    try { return new Set(JSON.parse(localStorage.getItem(readKey) || '[]')); }
+    catch { return new Set(); }
+  });
+  const [alerts, setAlerts] = useState(() => typeof Notification === 'undefined' ? 'unavailable' : Notification.permission);
+  const [message, setMessage] = useState('');
+  const known = React.useRef(null);
+  const unread = tasks.filter(task => !read.has(task.id));
+
+  useEffect(() => {
+    if (!tasks.length && known.current === null) return;
+    const previous = known.current;
+    known.current = new Set(tasks.map(task => task.id));
+    if (!previous || alerts !== 'granted') return;
+    const added = tasks.filter(task => !previous.has(task.id) && !read.has(task.id));
+    if (added.length) {
+      try {
+        new Notification('Employee Performance', {
+          body: added.length === 1 ? 'New task: ' + added[0].taskName : added.length + ' new tasks assigned.',
+          tag: 'employee-performance-assignment'
+        });
+      } catch {
+        setMessage('Browser alerts are unavailable. New assignments still appear here.');
+      }
+    }
+  }, [tasks, alerts, read]);
+
+  function markRead(ids) {
+    const next = new Set([...read, ...ids]);
+    setRead(next);
+    try { localStorage.setItem(readKey, JSON.stringify([...next].slice(-1000))); } catch {}
+  }
+
+  async function enableAlerts() {
+    try {
+      const result = await Notification.requestPermission();
+      setAlerts(result);
+      if (result === 'denied') setMessage('Allow notifications in your browser settings to receive alerts.');
+    } catch {
+      setMessage('Browser alerts are unavailable. New assignments still appear here.');
+    }
+  }
+
+  return <details className="panel task-notifications">
+    <summary><strong>Notifications</strong> <span className="count-label" aria-live="polite">{unread.length} new</span></summary>
+    <div className="notification-actions">
+      {alerts === 'default' && <button type="button" className="secondary" onClick={enableAlerts}>Enable browser alerts</button>}
+      {alerts === 'granted' && <small>Browser alerts are on while this app is open.</small>}
+      {alerts === 'denied' && <small>Browser alerts are blocked in browser settings.</small>}
+      {unread.length > 0 && <button type="button" className="secondary" onClick={() => markRead(unread.map(task => task.id))}>Mark all as read</button>}
+    </div>
+    {message && <p role="status">{message}</p>}
+    {tasks.length ? <ul className="notification-list">{tasks.map(task => <li key={task.id}>
+      <button type="button" className="secondary" onClick={() => { markRead([task.id]); onOpen(task.id); }}>
+        {task.taskName}
+      </button>
+      <span>{read.has(task.id) ? 'Assigned' : 'New assignment'}</span>
+    </li>)}</ul> : <p>No active assignments.</p>}
+  </details>;
+}
+
+function FillTask({ tasks, refresh, selected, onSelect }) {
+  const [submittedIds, setSubmittedIds] = useState([]);
   const [punchStatus, setPunchStatus] = useState('Completed');
-  const available = tasks.filter(item => !item.updatedAt && canPunchOn(item, today()));
-  const task = available.find(item => String(item.id) === selected);
-  const checklist = tasks;
+  const available = tasks.filter(item => !item.updatedAt && !submittedIds.includes(item.id) && canPunchOn(item, today()));
+  const index = Math.max(0, available.findIndex(item => item.id === selected));
+  const task = available[index];
+  useEffect(() => { setPunchStatus('Completed'); }, [task?.id]);
   const [feedback, setFeedback] = useState('');
   return <section className="panel">
     <div className="section-heading"><h2>Tasks to submit</h2><span className="count-label">{available.length} available</span></div>
     {feedback && <p role="status" className="submission-feedback">{feedback}</p>}
-    {available.length > 0 && <p className="muted">Choose a task, select its status, then submit it.</p>}
-    {checklist.length > 0 && <ul className="task-checklist">
-      {checklist.map(item => <li key={item.id}>
-        <button type="button" className="secondary" aria-pressed={String(item.id) === selected}
-          disabled={!!item.updatedAt} onClick={() => { setSelected(String(item.id)); setPunchStatus('Completed'); setFeedback(''); }}>
-          {item.taskName}
-        </button>
-        <span>{status(item)}</span>
-      </li>)}
-    </ul>}
-    {task ? <Form key={selected} className="grid-form" submit="Submit task" canSubmit={!!task} action={async data => {
+    {task && <div className="task-stepper">
+      <button type="button" className="secondary" disabled={index === 0} onClick={() => onSelect(available[index - 1].id)}>Previous</button>
+      <span>Task {index + 1} of {available.length}</span>
+      <button type="button" className="secondary" disabled={index === available.length - 1} onClick={() => onSelect(available[index + 1].id)}>Next</button>
+    </div>}
+    {task ? <Form key={task.id} className="grid-form" submit="Submit task" canSubmit={!!task} action={async data => {
       await api('tasks/' + task.id + '/progress', 'PATCH', { ...data, revision: task.revision });
       setFeedback(task.taskName + ' submitted. View it in My reports.');
-      setSelected('');
+      setSubmittedIds(ids => [...ids, task.id]);
+      onSelect(available[index + 1]?.id ?? available[index - 1]?.id ?? null);
       setPunchStatus('Completed');
       refresh();
     }}>
@@ -853,6 +913,7 @@ function Dashboard({ user, personalView }) {
   const [version, setVersion] = useState(0);
   const [tab, setTab] = useState('dashboard');
   const [myView, setMyView] = useState('submit');
+  const [selectedTask, setSelectedTask] = useState(null);
   const showMyReports = !admin && myView === 'reports';
   const refresh = () => setVersion(value => value + 1);
   const query = new URLSearchParams({ from, to, ...(employee && { employee }), ...(personalView && { view: 'mine' }), ...(admin && tab === 'assign' && { schedules: '1' }), ...(admin && tab === 'marks' && { markAssignments: '1' }), ...(admin && tab === 'people' && { accounts: '1' }) }).toString();
@@ -865,7 +926,18 @@ function Dashboard({ user, personalView }) {
     }).catch(error => {
       if (active) setState({ query, error: error.message });
     });
-    return () => { active = false; };
+    let busy = false;
+    const timer = admin ? null : setInterval(async () => {
+      if (busy || document.visibilityState !== 'visible') return;
+      busy = true;
+      try {
+        const data = await api('data?' + query);
+        if (active) setState({ query, data });
+      } catch {
+        // Keep the last successful report available during background retries.
+      } finally { busy = false; }
+    }, 20000);
+    return () => { active = false; if (timer !== null) clearInterval(timer); };
   }, [query, version, from, to, employee, admin]);
 
   const report = state.query === query ? state.data : null;
@@ -967,7 +1039,14 @@ function Dashboard({ user, personalView }) {
           <summary>Add my task</summary>
           <TaskForm person={user} refresh={refresh} />
         </details>}
-        {!admin && !showMyReports && <FillTask tasks={report.activeTasks ?? report.tasks} refresh={refresh} />}
+        {!admin && <TaskNotifications userId={user.id} tasks={report.activeTasks ?? []} onOpen={id => {
+          setSelectedTask(id);
+          setReferenceDate(today());
+          setPeriod('Daily');
+          setMyView('submit');
+        }} />}
+        {!admin && !showMyReports && <FillTask tasks={report.activeTasks ?? report.tasks} refresh={refresh}
+          selected={selectedTask} onSelect={setSelectedTask} />}
         {(showMyReports || employee) && <DailyTaskHistory data={performance} admin={admin} refresh={refresh} />}
         {admin && !employee && tab === 'marks' && <AssignmentMarks data={report} refresh={refresh} />}
         {admin && !employee && tab === 'detail' && <TaskMarks data={report} refresh={refresh} />}
