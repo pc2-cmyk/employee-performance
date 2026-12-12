@@ -321,7 +321,11 @@ function TaskNotifications({ userId, tasks, onOpen }) {
     }
   }
 
-  return <details className="task-notifications">
+  return <details className="task-notifications" onKeyDown={event => {
+    if (event.key !== 'Escape' || !event.currentTarget.open) return;
+    event.currentTarget.open = false;
+    event.currentTarget.querySelector('summary')?.focus();
+  }}>
     <summary className="notification-bell" aria-label={unread.length + ' unread task notifications'} title="Task notifications">
       <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
         <path d="M18 8a6 6 0 0 0-12 0c0 6-2 7-2 8h16c0-1-2-2-2-8M10 20a2 2 0 0 0 4 0" />
@@ -329,24 +333,33 @@ function TaskNotifications({ userId, tasks, onOpen }) {
       {unread.length > 0 && <span className="notification-badge" aria-hidden="true">{unread.length > 99 ? '99+' : unread.length}</span>}
     </summary>
     <div className="notification-dropdown">
-    <h2>Task notifications</h2>
-    <div className="notification-actions">
-      {alerts === 'default' && <button type="button" className="secondary" onClick={enableAlerts}>Enable browser alerts</button>}
-      {alerts === 'granted' && <small>Browser alerts are on while this app is open.</small>}
-      {alerts === 'denied' && <small>Browser alerts are blocked in browser settings.</small>}
-      {unread.length > 0 && <button type="button" className="secondary" onClick={() => markRead(unread.map(task => task.id))}>Mark all as read</button>}
-    </div>
-    {message && <p role="status">{message}</p>}
-    {tasks.length ? <ul className="notification-list">{tasks.map(task => <li key={task.id}>
-      <button type="button" className="secondary" onClick={event => {
-        event.currentTarget.closest('details').open = false;
-        markRead([task.id]);
-        onOpen(task.id);
-      }}>
-        {task.taskName}
-      </button>
-      <span>{read.has(task.id) ? 'Assigned' : 'New assignment'}</span>
-    </li>)}</ul> : <p>No active assignments.</p>}
+      <div className="notification-heading">
+        <h2>Notifications</h2>
+        {unread.length > 0 && <button type="button" className="notification-read" onClick={() => markRead(unread.map(task => task.id))}>Mark all as read</button>}
+      </div>
+      {tasks.length ? <ol className="notification-list">{tasks.map((task, index) => {
+        const isNew = !read.has(task.id);
+        return <li key={task.id}>
+          <button type="button" className={'notification-row' + (isNew ? ' notification-new' : '')} onClick={event => {
+            event.currentTarget.closest('details').open = false;
+            markRead([task.id]);
+            onOpen(task.id);
+          }}>
+            <span className="notification-number" aria-hidden="true">{index + 1}</span>
+            <span className="notification-task">
+              <strong>{task.taskName}</strong>
+              <small>{isNew ? 'New assignment' : 'Assigned task'}</small>
+            </span>
+            {isNew && <span className="notification-dot" aria-hidden="true" />}
+          </button>
+        </li>;
+      })}</ol> : <p className="notification-empty">No active assignments.</p>}
+      <div className="notification-footer">
+        {alerts === 'default' && <button type="button" className="notification-read" onClick={enableAlerts}>Enable browser alerts</button>}
+        {alerts === 'granted' && <small>Browser alerts on while the app is open</small>}
+        {alerts === 'denied' && <small>Browser alerts blocked in browser settings</small>}
+        {message && <small role="status">{message}</small>}
+      </div>
     </div>
   </details>;
 }
