@@ -75,7 +75,6 @@ function Login({ user, setUser, logout }) {
   const [forgot, setForgot] = useState(false);
   const [requested, setRequested] = useState(false);
   const [resetComplete, setResetComplete] = useState(false);
-  const [motionPaused, setMotionPaused] = useState(false);
   if (forgot && !user) return <section className="login panel">
     <span className="brand-logo login-logo"><img src="/gms-logo-v2.webp" alt="GMS" /></span>
     <h1>Forgot password?</h1>
@@ -116,9 +115,7 @@ function Login({ user, setUser, logout }) {
       <svg aria-hidden="true" focusable="false" viewBox="0 0 260 108" width="260" height="108"
         style={{ width: '100%', maxWidth: 260, height: 'auto', alignSelf: 'flex-start', marginBottom: 8 }}>
         <style>{`
-          .login-motion-toggle { display: none; }
           @media (prefers-reduced-motion: no-preference) {
-            .split-login button.login-motion-toggle { display: inline-flex; }
             .login-checklist-tick { animation: login-checklist-complete 5s linear infinite both; }
           }
           @keyframes login-checklist-complete {
@@ -132,26 +129,21 @@ function Login({ user, setUser, logout }) {
             <rect x="17" y="16" width="226" height="22" rx="8" fill="#fff" fillOpacity=".16" />
             <rect x="26" y="20" width="14" height="14" rx="4" fill="none" stroke="#fff" strokeOpacity=".85" />
             <rect x="51" y="24" width={[106, 134, 84][index]} height="6" rx="3" fill="#fff" fillOpacity=".7" />
-            <g className="login-checklist-tick" style={{ animationDelay: `${index * 0.6}s`, animationPlayState: motionPaused ? 'paused' : 'running' }}>
+            <g className="login-checklist-tick" style={{ animationDelay: `${index * 0.6}s` }}>
               <rect x="26" y="20" width="14" height="14" rx="4" fill="#fff8ee" />
               <path d="m29 27 3 3 5-6" fill="none" stroke="#9b3900" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
             </g>
           </g>
         ))}
       </svg>
-      <button type="button" className="login-motion-toggle"
-        style={{ alignSelf: 'flex-start', marginBottom: 10 }}
-        onClick={() => setMotionPaused(paused => !paused)}>
-        {motionPaused ? 'Resume animation' : 'Pause animation'}
-      </button>
       <strong>Employee Performance</strong>
       <p>Submit tasks, view reports and track your points.</p>
     </aside>}
     <div className="login-content">
-    {!user && <span className="brand-logo" style={{ marginBottom: 4 }}><img src="/gms-logo-v2.webp" alt="GMS" /></span>}
+    {!user && <span className="brand-logo" style={{ width: 94, height: 52, marginBottom: 8 }}><img src="/gms-logo-v2.webp" alt="GMS" /></span>}
     {typeof googleMessage === 'string' && !user && <p role="status" className="google-sign-in-message">{googleMessage}</p>}
     {resetComplete && <p role="status">Admin password updated. Sign in with the new password.</p>}
-    <h1>{user ? 'Change your password' : 'Sign in'}</h1>
+    {user && <h1>Change your password</h1>}
     {user && <p>Enter the temporary password for {user.email}, then choose a new password of at least {minimum} characters.</p>}
     <Form submit={user ? 'Set password' : 'Sign in'} action={async data => {
       if (user && data.next !== data.confirm) throw new Error('New passwords do not match.');
