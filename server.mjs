@@ -35,6 +35,11 @@ const schema = `
   );
   CREATE UNIQUE INDEX IF NOT EXISTS assignment_one_open_pause
     ON assignment_pauses(assignmentId) WHERE resumedOn IS NULL;
+  CREATE TABLE IF NOT EXISTS employee_leaves (
+    id INTEGER PRIMARY KEY, userId INTEGER NOT NULL REFERENCES users(id),
+    leaveFrom TEXT NOT NULL, leaveTo TEXT NOT NULL,
+    CHECK (leaveFrom <= leaveTo), UNIQUE(userId, leaveFrom, leaveTo)
+  );
   CREATE TABLE IF NOT EXISTS holidays (
     holidayDate TEXT PRIMARY KEY, name TEXT NOT NULL
   );
@@ -46,7 +51,7 @@ const categories = ['Daily Task', 'Assign by BM Sir', 'LM Sir', 'Other'];
 const taskFields = [
   'userId', 'taskDate', 'taskType', 'taskName', 'maxPoints', 'allowedMins',
   'actualMins', 'completionDate', 'shiftStart', 'shiftEnd', 'updatedAt',
-  'holidayDate', 'auditDate', 'penaltyPoints', 'awardedMarks', 'repeatDaily', 'repeatSource', 'dailyPunch', 'punchStatus', 'carryDate', 'carrySource', 'repeatFrom', 'assignedBy', 'workStartDate', 'permanentCompletedOn', 'defaultMarks', 'archivedOn', 'archivedEmail', 'resetRequested'
+  'leaveFrom', 'leaveTo', 'holidayDate', 'auditDate', 'penaltyPoints', 'awardedMarks', 'repeatDaily', 'repeatSource', 'dailyPunch', 'punchStatus', 'carryDate', 'carrySource', 'repeatFrom', 'assignedBy', 'workStartDate', 'permanentCompletedOn', 'defaultMarks', 'archivedOn', 'archivedEmail', 'resetRequested'
 ];
 
 // Restore the daily schedule for Atul Kumar's existing daily assignments.
@@ -142,7 +147,7 @@ async function connect() {
     return async (sql, args) => {
       let index = 0;
       const statement = sql
-        .replace(/\b(users|sessions|tasks|audits|holidays|assignment_pauses)\b/g, 'gms.$1')
+        .replace(/\b(users|sessions|tasks|audits|holidays|assignment_pauses|employee_leaves)\b/g, 'gms.$1')
         .replaceAll('gms.users.', 'users.')
         .replaceAll('gms.sessions.', 'sessions.')
         .replace(/\?/g, () => '$' + ++index);
@@ -518,6 +523,13 @@ async function api(req, res, url) {
       WHERE deleted=0 AND ${carryScope}${scope}${assigned}
       ON CONFLICT(carrySource) DO NOTHING`, ...carryArgs, ...assignerArgs);
     const holidays = await all('SELECT * FROM holidays WHERE holidayDate BETWEEN ? AND ? OR holidayDate=? ORDER BY holidayDate', from, to, today);
+    const leaves = await all(
+      'SELECT * FROM employee_leaves WHERE (leaveFrom<=? AND leaveTo>=? OR leaveFrom<=? AND leaveTo>=?)' + scope,
+      to, from, today, today, ...repeatScope);
+    const isOnLeave = (userId, day) => leaves.some(leave =>
+      leave.userId === userId && leave.leaveFrom <= day && day <= leave.leaveTo);
+    const leaveApplies = task => !['Weekly', 'Monthly', 'Yearly'].includes(taskFrequency(task)) &&
+      isOnLeave(task.userId, task.taskDate);
     const holidayDates = new Set(holidays.map(holiday => holiday.holidayDate));
     const earliestActiveDate = [startOf('Yearly', today), startOf('Weekly', today)].sort()[0];
     const completedSchedule = `EXISTS (SELECT 1 FROM tasks AS source
@@ -528,7 +540,7 @@ async function api(req, res, url) {
        AND taskDate<=? AND userId=?` + assigned +
       ' ORDER BY taskDate DESC,id DESC', earliestActiveDate, today, owner, ...assignerArgs
     )).filter(task =>
-      canPunchOn(task, today) &&
+      canPunchOn(task, today) && !leaveApplies(task) &&
       (taskFrequency(task) !== 'Daily' || !holidayDates.has(today)));
     const tasks = await all(`SELECT *, CASE WHEN ${completedSchedule} THEN 1 ELSE 0 END AS schedulecompleted
       FROM tasks WHERE deleted=0 AND taskDate BETWEEN ? AND ? AND (updatedAt IS NOT NULL OR NOT ${pausedAssignment('tasks.taskDate')})` + scope + assigned + ' ORDER BY taskDate DESC,id DESC', ...args, ...assignerArgs);
@@ -538,6 +550,7 @@ async function api(req, res, url) {
     }
     return send(res, {
       holidays,
+      onLeaveToday: !admin && isOnLeave(owner, today),
       accounts: admin && url.searchParams.get('accounts') === '1'
         ? await all('SELECT id,name,COALESCE(archivedEmail,email) AS email,role,temporary,archivedOn,resetRequested FROM users WHERE archivedOn IS NULL ORDER BY name,email') : [],
       markAssignments: admin && url.searchParams.get('markAssignments') === '1' ? await all(`SELECT *
@@ -550,8 +563,9 @@ async function api(req, res, url) {
         ORDER BY userId,taskName,id`) : [],
       people: admin ? await all("SELECT id,name,COALESCE(archivedEmail,email) AS email,archivedOn FROM users WHERE role='Employee' OR (role='Admin' AND email=?) ORDER BY name,email", dualAccessEmail) : [profile(user)],
       activeTasks,
-      tasks,
-      audits: await all('SELECT * FROM audits WHERE auditDate BETWEEN ? AND ?' + scope + ' ORDER BY auditDate DESC,id DESC', ...args)
+      tasks: tasks.filter(task => !leaveApplies(task)),
+      audits: (await all('SELECT * FROM audits WHERE auditDate BETWEEN ? AND ?' + scope + ' ORDER BY auditDate DESC,id DESC', ...args))
+        .filter(audit => !isOnLeave(audit.userId, audit.auditDate))
     });
   }
   const missedReason = /^\/api\/tasks\/(\d+)\/missed-reason$/.exec(url.pathname);
@@ -583,6 +597,10 @@ async function api(req, res, url) {
     const today = indiaDate(now);
     if ((!admin || task.userId === user.id) && taskFrequency(task) === 'Daily' &&
       await one('SELECT 1 FROM holidays WHERE holidayDate=?', today)) fail(400, 'Daily tasks are skipped on holidays.');
+    if (!admin && !['Weekly', 'Monthly', 'Yearly'].includes(taskFrequency(task)) &&
+      await one('SELECT 1 FROM employee_leaves WHERE userId=? AND leaveFrom<=? AND leaveTo>=?', task.userId, task.taskDate, task.taskDate)) {
+      fail(409, 'This task falls on a recorded leave date.');
+    }
     if (tracked && task.updatedAt) fail(409, 'This punch is already submitted and locked.');
     if (tracked && !canPunchOn(task, today)) fail(400, 'Punching is available during the scheduled task period (IST).');
     const received = simple ? task.received || 1 : tracked ? number(input.received, 'received quantity') : task.received;
@@ -628,6 +646,24 @@ async function api(req, res, url) {
     return send(res, {});
   }
   if (!admin) fail(403, 'Admin access required.');
+  if (route === 'GET /api/leaves') {
+    return send(res, await all('SELECT * FROM employee_leaves ORDER BY leaveFrom DESC,id DESC'));
+  }
+  if (route === 'POST /api/leaves') {
+    const input = await body(req);
+    const userId = await employee(Number(input.userId));
+    const from = date(input.leaveFrom);
+    const to = date(input.leaveTo);
+    if (from > to) fail(400, 'To date must be on or after From date.');
+    await run(`INSERT INTO employee_leaves(userId,leaveFrom,leaveTo) VALUES(?,?,?)
+      ON CONFLICT(userId,leaveFrom,leaveTo) DO NOTHING`, userId, from, to);
+    return send(res, {});
+  }
+  const leave = /^\/api\/leaves\/(\d+)$/.exec(url.pathname);
+  if (req.method === 'DELETE' && leave) {
+    await run('DELETE FROM employee_leaves WHERE id=?', Number(leave[1]));
+    return send(res, {});
+  }
   if (route === 'GET /api/holidays') {
     return send(res, await all('SELECT * FROM holidays ORDER BY holidayDate DESC'));
   }
