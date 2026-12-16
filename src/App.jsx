@@ -438,11 +438,17 @@ function FillTask({ tasks, refresh, selected, onSelect }) {
   return <section className="panel task-entry">
     <div className="section-heading"><h2>Tasks to submit</h2><span className="count-label">{available.length} available</span></div>
     {feedback && <p role="status" className="submission-feedback">{feedback}</p>}
-    {task && available.length > 1 && <div className="task-stepper">
-      <button type="button" className="secondary" disabled={index === 0} onClick={() => onSelect(available[index - 1].id)}>Previous</button>
-      <span>Task {index + 1} of {available.length}</span>
-      <button type="button" className="secondary" disabled={index === available.length - 1} onClick={() => onSelect(available[index + 1].id)}>Next</button>
-    </div>}
+    {task && <>
+      <label>
+        Select an assigned task
+        <select value={task.id} onChange={event => onSelect(available.find(item => String(item.id) === event.target.value)?.id)}>
+          {available.map(item => <option key={item.id} value={item.id}>
+            {item.taskName} · {officeCalendar.format(new Date(item.taskDate + 'T00:00:00Z'))}
+          </option>)}
+        </select>
+      </label>
+      <p className="muted">Finished the task? Choose Done and submit it below.</p>
+    </>}
     {task ? <Form key={task.id} className="task-entry-form" submit={available.length > 1 ? "Submit and go to next task" : "Submit task"} canSubmit={!!task} action={async data => {
       await api('tasks/' + task.id + '/progress', 'PATCH', { ...data, revision: task.revision });
       setFeedback(task.taskName + ' submitted. View it in My reports.');
@@ -459,7 +465,7 @@ function FillTask({ tasks, refresh, selected, onSelect }) {
         <legend>Task status</legend>
         <div>
           {[
-            ['Completed', 'Completed', 'done'],
+            ['Completed', 'Done', 'done'],
             ['Pending', 'Pending', 'pending'],
             ['On hold', 'On hold', 'hold'],
             ['Carried forward', 'Carry forward', 'forward']
