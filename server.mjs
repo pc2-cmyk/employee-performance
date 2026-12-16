@@ -28,6 +28,11 @@ const schema = `
     id INTEGER PRIMARY KEY, userId INTEGER NOT NULL REFERENCES users(id),
     auditDate TEXT NOT NULL, cycle TEXT NOT NULL, description TEXT NOT NULL, penaltyPoints REAL NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS performance_reset_log (
+    id INTEGER PRIMARY KEY, cutoff TEXT NOT NULL, performed_at TEXT NOT NULL,
+    actor TEXT NOT NULL, task_rows INTEGER NOT NULL, punches INTEGER NOT NULL,
+    marks INTEGER NOT NULL, deductions INTEGER NOT NULL
+  );
   CREATE TABLE IF NOT EXISTS performance_history (
     id INTEGER PRIMARY KEY CHECK (id=1), cutoff TEXT NOT NULL
   );
@@ -49,23 +54,29 @@ const schema = `
   CREATE INDEX IF NOT EXISTS tasks_user_date ON tasks(userId, taskDate);
   CREATE INDEX IF NOT EXISTS audits_user_date ON audits(userId, auditDate);
 `;
-const clearPastTaskPerformance = `
-  UPDATE tasks SET historyCleared=1, done=0, actualMins=0, remarks='',
-    completionDate='', shiftStart='', shiftEnd='', updatedAt=NULL, awardedMarks=NULL,
-    dailyPunch=0, punchStatus=NULL, workStartDate=NULL, latePunchOn=NULL,
-    carryDate=CASE WHEN carryDate>=? THEN carryDate ELSE NULL END, revision=revision+1
-  WHERE historyCleared=0 AND taskDate < CASE
+const pastTaskCondition = `WHERE historyCleared=0 AND taskDate < CASE
     WHEN cadence='Weekly' THEN ?
     WHEN cadence='Monthly' THEN ?
     WHEN cadence='Yearly' THEN ?
     ELSE ? END
     AND NOT (deleted=0 AND updatedAt IS NULL AND repeatDaily=0 AND repeatSource IS NULL AND carrySource IS NULL
-      AND (COALESCE(cadence,'')='Once' OR (cadence IS NULL AND taskType<>'Daily Task')))
+      AND (COALESCE(cadence,'')='Once' OR (cadence IS NULL AND taskType<>'Daily Task')))`;
+const clearPastTaskPerformance = `
+  UPDATE tasks SET historyCleared=1, done=0, actualMins=0, remarks='',
+    completionDate='', shiftStart='', shiftEnd='', updatedAt=NULL, awardedMarks=NULL,
+    dailyPunch=0, punchStatus=NULL, workStartDate=NULL, latePunchOn=NULL,
+    carryDate=CASE WHEN carryDate>=? THEN carryDate ELSE NULL END, revision=revision+1
+  ${pastTaskCondition}
 `;
 const saveHistoryCutoff = `INSERT INTO performance_history(id,cutoff) VALUES(1,?)
   ON CONFLICT(id) DO UPDATE SET cutoff=excluded.cutoff`;
+const historyResetDates = cutoff => [startOf('Weekly', cutoff), startOf('Monthly', cutoff), startOf('Yearly', cutoff), cutoff];
+const historyResetPreview = `SELECT COUNT(*) AS task_rows, COUNT(updatedAt) AS punches, COUNT(awardedMarks) AS marks,
+    (SELECT COUNT(*) FROM audits WHERE auditDate<?) AS deductions FROM tasks ${pastTaskCondition}`;
+const historyResetLog = `INSERT INTO performance_reset_log(cutoff,performed_at,actor,task_rows,punches,marks,deductions)
+  VALUES(?,?,?,?,?,?,?)`;
 const historyResetStatements = cutoff => [
-  [clearPastTaskPerformance, [cutoff, startOf('Weekly', cutoff), startOf('Monthly', cutoff), startOf('Yearly', cutoff), cutoff]],
+  [clearPastTaskPerformance, [cutoff, ...historyResetDates(cutoff)]],
   ['DELETE FROM audits WHERE auditDate<?', [cutoff]],
   [saveHistoryCutoff, [cutoff]]
 ];
@@ -171,7 +182,7 @@ async function connect() {
     const query = async (sql, args) => {
       let index = 0;
       const statement = sql
-        .replace(/\b(users|sessions|tasks|audits|holidays|assignment_pauses|employee_leaves|performance_history)\b/g, 'gms.$1')
+        .replace(/\b(users|sessions|tasks|audits|holidays|assignment_pauses|employee_leaves|performance_history|performance_reset_log)\b/g, 'gms.$1')
         .replaceAll('gms.users.', 'users.')
         .replaceAll('gms.sessions.', 'sessions.')
         .replace(/\?/g, () => '$' + ++index);
@@ -187,17 +198,22 @@ async function connect() {
       }
       return { rows: result.rows, changes: result.rowCount };
     };
-    query.resetPerformance = async cutoff => {
+    query.resetPerformance = async (cutoff, actor) => {
       const connection = await pool.connect();
       try {
         await connection.query('BEGIN');
         await connection.query('SET LOCAL search_path TO gms');
         await connection.query('LOCK TABLE tasks, audits IN SHARE ROW EXCLUSIVE MODE');
-        for (const [statement, args] of historyResetStatements(cutoff)) {
+        const execute = (statement, args) => {
           let index = 0;
-          await connection.query(statement.replace(/\?/g, () => '$' + ++index), args);
-        }
+          return connection.query(statement.replace(/\?/g, () => '$' + ++index), args);
+        };
+        const { rows: [counts] } = await execute(historyResetPreview, [cutoff, ...historyResetDates(cutoff)]);
+        for (const [statement, args] of historyResetStatements(cutoff)) await execute(statement, args);
+        const performed_at = new Date().toISOString();
+        await execute(historyResetLog, [cutoff, performed_at, actor, counts.task_rows, counts.punches, counts.marks, counts.deductions]);
         await connection.query('COMMIT');
+        return { cutoff, performed_at, actor, ...counts };
       } catch (error) {
         await connection.query('ROLLBACK');
         throw error;
@@ -250,11 +266,15 @@ async function connect() {
     const statement = db.prepare(sql);
     return sql.startsWith('SELECT') ? { rows: statement.all(...args) } : statement.run(...args);
   };
-  query.resetPerformance = cutoff => {
+  query.resetPerformance = (cutoff, actor) => {
     db.exec('BEGIN IMMEDIATE');
     try {
+      const counts = db.prepare(historyResetPreview).get(cutoff, ...historyResetDates(cutoff));
       for (const [statement, args] of historyResetStatements(cutoff)) db.prepare(statement).run(...args);
+      const performed_at = new Date().toISOString();
+      db.prepare(historyResetLog).run(cutoff, performed_at, actor, counts.task_rows, counts.punches, counts.marks, counts.deductions);
       db.exec('COMMIT');
+      return { cutoff, performed_at, actor, ...counts };
     } catch (error) {
       db.exec('ROLLBACK');
       throw error;
@@ -713,13 +733,20 @@ async function api(req, res, url) {
     return send(res, {});
   }
   if (!admin) fail(403, 'Admin access required.');
+  if (route === 'GET /api/performance-reset') {
+    const cutoff = indiaDate(new Date());
+    const [preview, history] = await Promise.all([
+      one(historyResetPreview, cutoff, ...historyResetDates(cutoff)),
+      all('SELECT * FROM performance_reset_log ORDER BY id DESC LIMIT 50')
+    ]);
+    return send(res, { cutoff, preview, history });
+  }
   if (route === 'POST /api/performance-reset') {
     const input = await body(req);
     const cutoff = indiaDate(new Date());
     if (input.cutoff !== cutoff) fail(400, 'The IST date changed. Refresh this page and try again.');
     if (input.confirmation !== 'CLEAR PAST PERFORMANCE') fail(400, 'Type CLEAR PAST PERFORMANCE to confirm.');
-    await (await initialize()).resetPerformance(cutoff);
-    return send(res, {});
+    return send(res, await (await initialize()).resetPerformance(cutoff, user.name));
   }
   if (route === 'GET /api/leaves') {
     return send(res, await all('SELECT * FROM employee_leaves ORDER BY leaveFrom DESC,id DESC'));
