@@ -60,7 +60,7 @@ const clearPastTaskPerformance = `
     WHEN cadence='Yearly' THEN ?
     ELSE ? END
     AND NOT (deleted=0 AND updatedAt IS NULL AND repeatDaily=0 AND repeatSource IS NULL AND carrySource IS NULL
-      AND (COALESCE(cadence,'')='Once' OR (cadence IS NULL AND taskType<>'Daily Task')) AND remarks='')
+      AND (COALESCE(cadence,'')='Once' OR (cadence IS NULL AND taskType<>'Daily Task')))
 `;
 const saveHistoryCutoff = `INSERT INTO performance_history(id,cutoff) VALUES(1,?)
   ON CONFLICT(id) DO UPDATE SET cutoff=excluded.cutoff`;
