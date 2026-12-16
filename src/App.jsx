@@ -997,6 +997,51 @@ function TaskMarks({ data, refresh }) {
   </section>;
 }
 
+function EmployeeLeaves({ people, refresh }) {
+  const [leaves, setLeaves] = useState(null);
+  const [error, setError] = useState('');
+  const names = new Map(people.map(person => [person.id, person.name]));
+
+  async function loadLeaves() {
+    setLeaves(await api('leaves'));
+    setError('');
+  }
+
+  useEffect(() => {
+    loadLeaves().catch(failure => setError(failure.message));
+  }, []);
+
+  return <section className="panel">
+    <h2>Employee leave</h2>
+    <p className="muted">Both dates are included. Daily and one-time tasks and deductions on leave dates are excluded from performance.</p>
+    <Form className="grid-form" clear submit="Save leave" action={async data => {
+      await api('leaves', 'POST', data);
+      await loadLeaves();
+      refresh();
+    }}>
+      <label>Employee
+        <select name="userId" required defaultValue="">
+          <option value="" disabled>Select an employee</option>
+          {people.filter(person => !person.archivedOn).map(person =>
+            <option key={person.id} value={person.id}>{person.name}</option>)}
+        </select>
+      </label>
+      <Input label="From date" name="leaveFrom" type="date" />
+      <Input label="To date" name="leaveTo" type="date" />
+    </Form>
+    {error && <p role="alert">{error}</p>}
+    {leaves && (leaves.length ? <ul>{leaves.map(leave => <li key={leave.id}>
+      <span>{names.get(leave.userId) ?? 'Employee'} · {leave.leaveFrom} to {leave.leaveTo}</span>
+      <Form submit="Remove leave" action={async () => {
+        if (!window.confirm('Remove this leave and count eligible tasks and deductions for these dates again?')) return;
+        await api('leaves/' + leave.id, 'DELETE');
+        await loadLeaves();
+        refresh();
+      }} />
+    </li>)}</ul> : <p>No employee leave recorded.</p>)}
+  </section>;
+}
+
 function Holidays({ refresh }) {
   const [holidays, setHolidays] = useState(null);
   const [error, setError] = useState('');
@@ -1086,7 +1131,7 @@ function Dashboard({ user, personalView, notificationHost }) {
   const navigation = [
     ['Tasks & scoring', [['assign', 'Assign tasks'], ['marks', 'Task marks'], ['audits', 'Deductions']]],
     ['Reports', [['dashboard', 'Dashboard'], ['detail', 'Detailed report'], ['tasks', 'Master sheet']]],
-    ['Team settings', [['people', 'Employees'], ['holidays', 'Holidays']]]
+    ['Team settings', [['people', 'Employees'], ['holidays', 'Holidays & leave']]]
   ];
   const showDateFilters = showMyReports || (admin && (employee || ['dashboard', 'detail', 'tasks', 'assign', 'audits'].includes(tab)));
   function changePeriod(next) {
@@ -1163,6 +1208,9 @@ function Dashboard({ user, personalView, notificationHost }) {
           <summary>Add task for {person.name}</summary>
           <TaskForm person={person} refresh={refresh} />
         </details>}
+        {!admin && !showMyReports && report.onLeaveToday && <p className="panel">
+          You are on leave today. Today's daily and one-time tasks are excluded from performance.
+        </p>}
         {!admin && !showMyReports && holidayDates.has(today()) && <p className="panel">
           Today is a holiday · {report.holidays.find(holiday => holiday.holidayDate === today())?.name}.
           Unsubmitted daily tasks are skipped and excluded from performance.
@@ -1201,7 +1249,10 @@ function Dashboard({ user, personalView, notificationHost }) {
           </section>
           <section className="panel"><h2>Employee accounts</h2><PeopleForms accounts={report.accounts ?? []} people={(report.accounts ?? []).filter(item => item.role === 'Employee' && !item.archivedOn)} refresh={refresh} /></section>
         </>}
-        {admin && !employee && tab === 'holidays' && <Holidays refresh={refresh} />}
+        {admin && !employee && tab === 'holidays' && <>
+          <EmployeeLeaves people={report.people} refresh={refresh} />
+          <Holidays refresh={refresh} />
+        </>}
         {admin && !employee && tab === 'audits' && <section className="panel"><h2>Record a mistake and deduct points</h2>
           {report.people.length ? <AuditForm people={report.people} refresh={refresh} /> : <p>Create an employee account first.</p>}
         </section>}
