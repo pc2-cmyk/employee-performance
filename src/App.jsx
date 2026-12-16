@@ -1018,6 +1018,72 @@ function TaskMarks({ data, refresh }) {
   </section>;
 }
 
+const cleanupLogTime = new Intl.DateTimeFormat('en-IN', {
+  dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata'
+});
+
+function CleanupCounts({ counts }) {
+  return <ul>
+    <li>{counts.task_rows} past task records</li>
+    <li>{counts.punches} submissions</li>
+    <li>{counts.marks} awarded marks entries</li>
+    <li>{counts.deductions} deductions</li>
+  </ul>;
+}
+
+function PerformanceCleanup({ refresh }) {
+  const [data, setData] = useState(null);
+  const [result, setResult] = useState(null);
+  const [error, setError] = useState('');
+
+  async function loadPreview() {
+    setError('');
+    try {
+      setData(await api('performance-reset'));
+    } catch (failure) {
+      setError(failure.message);
+    }
+  }
+
+  return <details className="panel" onToggle={event => {
+    if (event.currentTarget.open) loadPreview();
+  }}>
+    <summary>Clear past performance &amp; cleanup log</summary>
+    {result && <div role="status">
+      <strong>{Number(result.task_rows) || Number(result.deductions)
+        ? 'Cleanup completed.' : 'Cleanup completed. No eligible records to clear.'}</strong>
+      <p>Records cleared before {result.cutoff} (IST)</p>
+      <CleanupCounts counts={result} />
+    </div>}
+    {error && <p role="alert" className="error">{error}</p>}
+    {!data && !error && <p role="status">Loading cleanup preview…</p>}
+    {data && <>
+      <h3>What will be cleared</h3>
+      <p>Preview for dates before {data.cutoff} (IST). Submissions and marks entries are included in the task record count.</p>
+      <CleanupCounts counts={data.preview} />
+      <p>Today’s tasks, current recurring periods, open one-time assignments and assignment settings are kept.</p>
+      <Form clear submit="Clear past performance for everyone" action={async values => {
+        const completed = await api('performance-reset', 'POST', values);
+        setResult(completed);
+        await loadPreview();
+        refresh();
+      }}>
+        <input type="hidden" name="cutoff" value={data.cutoff} />
+        <label>Type CLEAR PAST PERFORMANCE to confirm
+          <input name="confirmation" required pattern="CLEAR PAST PERFORMANCE" autoComplete="off" />
+        </label>
+      </Form>
+      <h3>Cleanup log</h3>
+      {data.history.length ? <ul>{data.history.map(record => <li key={record.id}>
+        <details>
+          <summary>{cleanupLogTime.format(new Date(record.performed_at))} IST · {record.actor} · Before {record.cutoff}</summary>
+          <CleanupCounts counts={record} />
+        </details>
+      </li>)}</ul> : <p>No logged cleanups yet.</p>}
+    </>}
+  </details>;
+}
+
 function EmployeeLeaves({ people, refresh }) {
   const [leaves, setLeaves] = useState(null);
   const [error, setError] = useState('');
@@ -1270,19 +1336,7 @@ function Dashboard({ user, personalView, notificationHost }) {
             </li>)}</ul> : <p>Create an employee account first.</p>}
           </section>
           <section className="panel"><h2>Employee accounts</h2><PeopleForms accounts={report.accounts ?? []} people={(report.accounts ?? []).filter(item => item.role === 'Employee' && !item.archivedOn)} refresh={refresh} /></section>
-          <details className="panel">
-            <summary>Clear past performance</summary>
-            <p>Permanently clear historical punches, marks and deductions before {today()} (IST). Today’s tasks, current recurring periods, open one-time assignments and assignment settings are kept.</p>
-            <Form clear submit="Clear past performance for everyone" action={async data => {
-              await api('performance-reset', 'POST', data);
-              refresh();
-            }}>
-              <input type="hidden" name="cutoff" value={today()} />
-              <label>Type CLEAR PAST PERFORMANCE to confirm
-                <input name="confirmation" required pattern="CLEAR PAST PERFORMANCE" autoComplete="off" />
-              </label>
-            </Form>
-          </details>
+          <PerformanceCleanup refresh={refresh} />
         </>}
         {admin && !employee && tab === 'holidays' && <>
           <EmployeeLeaves people={report.people} refresh={refresh} />
