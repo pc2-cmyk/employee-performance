@@ -144,7 +144,7 @@ async function connect() {
       throw error;
     }
     client.release();
-    return async (sql, args) => {
+    const query = async (sql, args) => {
       let index = 0;
       const statement = sql
         .replace(/\b(users|sessions|tasks|audits|holidays|assignment_pauses|employee_leaves)\b/g, 'gms.$1')
@@ -163,6 +163,8 @@ async function connect() {
       }
       return { rows: result.rows, changes: result.rowCount };
     };
+    query.resetPerformance = () => pool.query('TRUNCATE gms.assignment_pauses, gms.tasks, gms.audits');
+    return query;
   }
   if (onVercel) throw new Error('Set GMS_DATABASE_URL for Vercel.');
   const database = resolve(process.env.GMS_DB || 'data/gms.sqlite');
@@ -201,10 +203,20 @@ async function connect() {
     db.exec('ROLLBACK');
     throw error;
   }
-  return (sql, args) => {
+  const query = (sql, args) => {
     const statement = db.prepare(sql);
     return sql.startsWith('SELECT') ? { rows: statement.all(...args) } : statement.run(...args);
   };
+  query.resetPerformance = () => {
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      db.exec('DELETE FROM assignment_pauses; DELETE FROM tasks; DELETE FROM audits; COMMIT;');
+    } catch (error) {
+      db.exec('ROLLBACK');
+      throw error;
+    }
+  };
+  return query;
 }
 
 let ready;
@@ -647,6 +659,12 @@ async function api(req, res, url) {
     return send(res, {});
   }
   if (!admin) fail(403, 'Admin access required.');
+  if (route === 'POST /api/performance-reset') {
+    const input = await body(req);
+    if (input.confirmation !== 'RESET PERFORMANCE') fail(400, 'Type RESET PERFORMANCE to confirm.');
+    await (await initialize()).resetPerformance();
+    return send(res, {});
+  }
   if (route === 'GET /api/leaves') {
     return send(res, await all('SELECT * FROM employee_leaves ORDER BY leaveFrom DESC,id DESC'));
   }
