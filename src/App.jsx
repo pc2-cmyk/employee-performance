@@ -1261,6 +1261,18 @@ function Dashboard({ user, personalView, notificationHost }) {
             </li>)}</ul> : <p>Create an employee account first.</p>}
           </section>
           <section className="panel"><h2>Employee accounts</h2><PeopleForms accounts={report.accounts ?? []} people={(report.accounts ?? []).filter(item => item.role === 'Employee' && !item.archivedOn)} refresh={refresh} /></section>
+          <details className="panel">
+            <summary>Reset performance data</summary>
+            <p>This permanently clears task assignments, recurring schedules, submissions, marks and deductions for everyone. Accounts, leave records and holidays are kept.</p>
+            <Form clear submit="Reset performance for everyone" action={async data => {
+              await api('performance-reset', 'POST', data);
+              refresh();
+            }}>
+              <label>Type RESET PERFORMANCE to confirm
+                <input name="confirmation" required pattern="RESET PERFORMANCE" autoComplete="off" />
+              </label>
+            </Form>
+          </details>
         </>}
         {admin && !employee && tab === 'holidays' && <>
           <EmployeeLeaves people={report.people} refresh={refresh} />
