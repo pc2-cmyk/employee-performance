@@ -891,13 +891,15 @@ function EmployeeTaskBreakdown({ data, refresh }) {
 function DailyTaskHistory({ data, admin, refresh }) {
   const days = new Map();
   function day(date) {
-    if (!days.has(date)) days.set(date, { tasks: [], audits: [] });
+    if (!days.has(date)) days.set(date, { tasks: [], audits: [], excluded: [] });
     return days.get(date);
   }
   for (const task of data.tasks) day(task.taskDate).tasks.push(task);
+  for (const task of data.leaveTasks ?? []) day(task.taskDate).excluded.push(task);
   for (const audit of data.audits) day(audit.auditDate).audits.push(audit);
   const rows = [...days].sort(([a], [b]) => b.localeCompare(a)).map(([date, entries]) =>
     ({ date, entries, ...summary(entries.tasks, entries.audits) }));
+  const names = new Map(data.people.map(person => [person.id, person.name]));
   if (!rows.length) return <p>No tasks or deductions in this period.</p>;
   return <section className="panel">
     <h2>Tasks and marks by date</h2>
@@ -911,8 +913,12 @@ function DailyTaskHistory({ data, admin, refresh }) {
       </li>)}</ul>
     </figure>
     {rows.map(({ date, entries, net, total, updated, completed }) => <details className="task" key={date}>
-      <summary>{date} · {completed} / {entries.tasks.length} completed · {updated} submitted · {entries.tasks.length - updated} not submitted · {net} / {total} pts</summary>
-      <TaskList data={{ ...data, tasks: entries.tasks }} admin={admin} refresh={refresh} />
+      <summary>{date} · {completed} / {entries.tasks.length} completed · {updated} submitted · {entries.tasks.length - updated} not submitted{entries.excluded.length > 0 && ` · ${entries.excluded.length} on leave`} · {net} / {total} pts</summary>
+      {entries.tasks.length > 0 && <TaskList data={{ ...data, tasks: entries.tasks }} admin={admin} refresh={refresh} />}
+      {entries.excluded.length > 0 && <ul>{entries.excluded.map(task => <li key={task.id}>
+        {admin && `${names.get(task.userId) ?? 'Employee'} · `}{task.taskName} · {task.updatedAt ? status(task) : 'Not submitted'} · Leave (excluded)
+        {task.remarks && ` · ${task.remarks}`}
+      </li>)}</ul>}
       {entries.audits.length > 0 && <ul>{entries.audits.map(audit =>
         <li key={audit.id}>{audit.description} · −{audit.penaltyPoints} pts</li>)}</ul>}
     </details>)}
