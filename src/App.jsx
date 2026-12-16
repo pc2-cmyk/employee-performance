@@ -450,7 +450,7 @@ function FillTask({ tasks, refresh, selected, onSelect = () => {}, late = false 
       <p className="muted">Finished the task? Choose Done and submit it below.</p>
     </>}
     {task ? <Form key={task.id} className="task-entry-form" submit={late ? "Submit late punch" : available.length > 1 ? "Submit and go to next task" : "Submit task"} canSubmit={!!task} action={async data => {
-      await api('tasks/' + task.id + '/progress', 'PATCH', { ...data, revision: task.revision });
+      await api('tasks/' + task.id + '/progress?view=mine', 'PATCH', { ...data, revision: task.revision });
       setFeedback(task.taskName + ' submitted. View it in My reports.');
       setSubmittedIds(ids => [...ids, task.id]);
       onSelect(available[index + 1]?.id ?? available[index - 1]?.id ?? null);
