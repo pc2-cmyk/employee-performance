@@ -218,6 +218,7 @@ async function connect() {
   if (!userColumns.has('usedResetCode')) db.exec('ALTER TABLE users ADD COLUMN usedResetCode TEXT');
   if (!userColumns.has('archivedEmail')) db.exec('ALTER TABLE users ADD COLUMN archivedEmail TEXT');
   const columns = new Set(db.prepare('PRAGMA table_info(tasks)').all().map(column => column.name));
+  if (!columns.has('historyCleared')) db.exec('ALTER TABLE tasks ADD COLUMN historyCleared INTEGER NOT NULL DEFAULT 0');
   if (!columns.has('latePunchOn')) db.exec('ALTER TABLE tasks ADD COLUMN latePunchOn TEXT');
   if (!columns.has('awardedMarks')) db.exec('ALTER TABLE tasks ADD COLUMN awardedMarks REAL');
   if (!columns.has('repeatDaily')) db.exec('ALTER TABLE tasks ADD COLUMN repeatDaily INTEGER NOT NULL DEFAULT 0');
@@ -249,10 +250,11 @@ async function connect() {
     const statement = db.prepare(sql);
     return sql.startsWith('SELECT') ? { rows: statement.all(...args) } : statement.run(...args);
   };
-  query.resetPerformance = () => {
+  query.resetPerformance = cutoff => {
     db.exec('BEGIN IMMEDIATE');
     try {
-      db.exec('DELETE FROM assignment_pauses; DELETE FROM tasks; DELETE FROM audits; COMMIT;');
+      for (const [statement, args] of historyResetStatements(cutoff)) db.prepare(statement).run(...args);
+      db.exec('COMMIT');
     } catch (error) {
       db.exec('ROLLBACK');
       throw error;
@@ -540,12 +542,14 @@ async function api(req, res, url) {
     const args = owner === null ? [from, to] : [from, to, owner];
     const today = indiaDate(new Date());
     const cutoff = to < today ? to : today;
+    const historyCutoff = (await one('SELECT cutoff FROM performance_history WHERE id=1'))?.cutoff;
     const repeatScope = owner === null ? [] : [owner];
     const first = await one('SELECT MIN(COALESCE(repeatFrom, taskDate)) AS first FROM tasks WHERE repeatDaily=1 AND deleted=0' + scope, ...repeatScope);
     if (first.first && first.first <= (admin ? cutoff : today)) {
       const start = from > first.first ? from : first.first;
       for (const cadence of calendarPeriods) {
-        let day = startOf(cadence, start);
+        const firstKeptDay = historyCutoff ? startOf(cadence, historyCutoff) : start;
+        let day = startOf(cadence, start > firstKeptDay ? start : firstKeptDay);
         const dates = [];
         while (day <= cutoff) {
           if (day >= start) dates.push(day);
@@ -559,14 +563,15 @@ async function api(req, res, url) {
         }
         for (let offset = 0; offset < dates.length; offset += 90) {
           const batch = dates.slice(offset, offset + 90);
-          const dateRows = batch.map(() => 'SELECT CAST(? AS TEXT) AS day').join(' UNION ALL ');
+          const dateRows = batch.map(() => 'SELECT CAST(? AS TEXT) AS day, CAST(? AS TEXT) AS periodEnd').join(' UNION ALL ');
           await run(`INSERT INTO tasks(userId,taskDate,taskType,taskName,maxPoints,allowedMins,received,repeatSource,cadence,assignedBy)
             SELECT userId,day,taskType,taskName,maxPoints,allowedMins,0,id,?,assignedBy FROM tasks
             CROSS JOIN (${dateRows}) AS scheduled
             WHERE repeatDaily=1 AND deleted=0 AND taskDate<day AND COALESCE(repeatFrom,taskDate)<=day
+              AND NOT EXISTS (SELECT 1 FROM performance_history WHERE id=1 AND cutoff>periodEnd)
               AND COALESCE(cadence,'Daily')=? AND (permanentCompletedOn IS NULL OR day<permanentCompletedOn)
               AND NOT EXISTS (SELECT 1 FROM users AS archived WHERE archived.id=tasks.userId AND archived.archivedOn<=day) AND NOT ${pausedAssignment('day')}${scope}
-            ON CONFLICT(repeatSource,taskDate) DO NOTHING`, cadence, ...batch, cadence, ...repeatScope);
+            ON CONFLICT(repeatSource,taskDate) DO NOTHING`, cadence, ...batch.flatMap(day => [day, periodRange(cadence, day)[1]]), cadence, ...repeatScope);
         }
       }
     }
@@ -589,7 +594,7 @@ async function api(req, res, url) {
     const completedSchedule = `EXISTS (SELECT 1 FROM tasks AS source
       WHERE source.id=COALESCE(tasks.repeatSource,tasks.id) AND source.permanentCompletedOn IS NOT NULL)`;
     const activeTasks = admin ? [] : (await all(
-      `SELECT * FROM tasks WHERE deleted=0 AND updatedAt IS NULL AND NOT ${completedSchedule} AND NOT ${pausedAssignment('tasks.taskDate')} AND NOT ${pausedAssignment()}
+      `SELECT * FROM tasks WHERE deleted=0 AND historyCleared=0 AND updatedAt IS NULL AND NOT ${completedSchedule} AND NOT ${pausedAssignment('tasks.taskDate')} AND NOT ${pausedAssignment()}
        AND (taskDate>=? OR cadence='Once' OR (cadence IS NULL AND taskType<>'Daily Task'))
        AND taskDate<=? AND userId=?` + assigned +
       ' ORDER BY taskDate DESC,id DESC', earliestActiveDate, today, owner, ...assignerArgs
@@ -597,7 +602,7 @@ async function api(req, res, url) {
       canPunchOn(task, today) && !leaveApplies(task) &&
       (taskFrequency(task) !== 'Daily' || !holidayDates.has(today)));
     const tasks = await all(`SELECT *, CASE WHEN ${completedSchedule} THEN 1 ELSE 0 END AS schedulecompleted
-      FROM tasks WHERE deleted=0 AND taskDate BETWEEN ? AND ? AND (updatedAt IS NOT NULL OR NOT ${pausedAssignment('tasks.taskDate')})` + scope + assigned + ' ORDER BY taskDate DESC,id DESC', ...args, ...assignerArgs);
+      FROM tasks WHERE deleted=0 AND historyCleared=0 AND taskDate BETWEEN ? AND ? AND (updatedAt IS NOT NULL OR NOT ${pausedAssignment('tasks.taskDate')})` + scope + assigned + ' ORDER BY taskDate DESC,id DESC', ...args, ...assignerArgs);
     for (const task of tasks) {
       const dueDate = taskFrequency(task) ? periodRange(taskFrequency(task), task.taskDate)[1] : task.taskDate;
       task.canLatePunch = !admin && !task.updatedAt && !task.schedulecompleted && !leaveApplies(task) &&
@@ -629,7 +634,7 @@ async function api(req, res, url) {
   const missedReason = /^\/api\/tasks\/(\d+)\/missed-reason$/.exec(url.pathname);
   if (req.method === 'PATCH' && missedReason) {
     if (admin && !personalWork) fail(403, 'The assigned employee must enter the reason.');
-    const task = await one('SELECT * FROM tasks WHERE deleted=0 AND id=? AND userId=?' + assigned,
+    const task = await one('SELECT * FROM tasks WHERE deleted=0 AND historyCleared=0 AND id=? AND userId=?' + assigned,
       Number(missedReason[1]), user.id, ...assignerArgs);
     if (!task) fail(404, 'Task not found.');
     if (task.updatedAt || taskFrequency(task) !== 'Daily' || task.taskDate >= indiaDate(new Date()) ||
@@ -644,7 +649,7 @@ async function api(req, res, url) {
   }
   const progress = /^\/api\/tasks\/(\d+)\/progress$/.exec(url.pathname);
   if (req.method === 'PATCH' && progress) {
-    const task = await one('SELECT * FROM tasks WHERE deleted=0 AND id=?' + assigned, Number(progress[1]), ...assignerArgs);
+    const task = await one('SELECT * FROM tasks WHERE deleted=0 AND historyCleared=0 AND id=?' + assigned, Number(progress[1]), ...assignerArgs);
     if (!task || (!admin && task.userId !== user.id)) fail(404, 'Task not found.');
     const schedule = task.repeatSource == null ? task : await one('SELECT permanentCompletedOn FROM tasks WHERE id=?', task.repeatSource);
     if (schedule?.permanentCompletedOn) fail(409, 'This assignment is permanently completed.');
@@ -710,8 +715,10 @@ async function api(req, res, url) {
   if (!admin) fail(403, 'Admin access required.');
   if (route === 'POST /api/performance-reset') {
     const input = await body(req);
-    if (input.confirmation !== 'RESET PERFORMANCE') fail(400, 'Type RESET PERFORMANCE to confirm.');
-    await (await initialize()).resetPerformance();
+    const cutoff = indiaDate(new Date());
+    if (input.cutoff !== cutoff) fail(400, 'The IST date changed. Refresh this page and try again.');
+    if (input.confirmation !== 'CLEAR PAST PERFORMANCE') fail(400, 'Type CLEAR PAST PERFORMANCE to confirm.');
+    await (await initialize()).resetPerformance(cutoff);
     return send(res, {});
   }
   if (route === 'GET /api/leaves') {
