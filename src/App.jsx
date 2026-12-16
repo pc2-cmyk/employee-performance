@@ -427,16 +427,16 @@ function TaskNotifications({ userId, tasks, onOpen }) {
   </details>;
 }
 
-function FillTask({ tasks, refresh, selected, onSelect }) {
+function FillTask({ tasks, refresh, selected, onSelect = () => {}, late = false }) {
   const [submittedIds, setSubmittedIds] = useState([]);
   const [punchStatus, setPunchStatus] = useState('Completed');
-  const available = tasks.filter(item => !item.updatedAt && !submittedIds.includes(item.id) && canPunchOn(item, today()));
+  const available = tasks.filter(item => !item.updatedAt && !submittedIds.includes(item.id) && (late ? item.canLatePunch : canPunchOn(item, today())));
   const index = Math.max(0, available.findIndex(item => item.id === selected));
   const task = available[index];
   useEffect(() => { setPunchStatus('Completed'); }, [task?.id]);
   const [feedback, setFeedback] = useState('');
   return <section className="panel task-entry">
-    <div className="section-heading"><h2>Tasks to submit</h2><span className="count-label">{available.length} available</span></div>
+    <div className="section-heading"><h2>{late ? 'Late punch' : 'Tasks to submit'}</h2><span className="count-label">{available.length} available</span></div>
     {feedback && <p role="status" className="submission-feedback">{feedback}</p>}
     {task && <>
       <label>
@@ -449,7 +449,7 @@ function FillTask({ tasks, refresh, selected, onSelect }) {
       </label>
       <p className="muted">Finished the task? Choose Done and submit it below.</p>
     </>}
-    {task ? <Form key={task.id} className="task-entry-form" submit={available.length > 1 ? "Submit and go to next task" : "Submit task"} canSubmit={!!task} action={async data => {
+    {task ? <Form key={task.id} className="task-entry-form" submit={late ? "Submit late punch" : available.length > 1 ? "Submit and go to next task" : "Submit task"} canSubmit={!!task} action={async data => {
       await api('tasks/' + task.id + '/progress', 'PATCH', { ...data, revision: task.revision });
       setFeedback(task.taskName + ' submitted. View it in My reports.');
       setSubmittedIds(ids => [...ids, task.id]);
@@ -478,16 +478,16 @@ function FillTask({ tasks, refresh, selected, onSelect }) {
       </fieldset>
       {punchStatus === 'Carried forward' && <div className="carry-date-field"><Input label="Carry forward to" name="carryDate" type="date" /></div>}
       <label>
-        {punchStatus === 'Completed' ? 'Remarks (optional)' : 'Reason or remarks'}
-        <textarea name="remarks" rows={3} maxLength={2000} required={punchStatus !== 'Completed'}
-          placeholder={punchStatus === 'Completed' ? 'Add a note about the completed work' : 'Tell us why the task is still open'} />
+        {late ? 'Reason for late punch' : punchStatus === 'Completed' ? 'Remarks (optional)' : 'Reason or remarks'}
+        <textarea name="remarks" rows={3} maxLength={2000} required={late || punchStatus !== 'Completed'}
+          placeholder={late ? 'Explain why the punch was missed' : punchStatus === 'Completed' ? 'Add a note about the completed work' : 'Tell us why the task is still open'} />
       </label>
       <details className="task-timing">
         <summary>Work dates &amp; time <small>Time is optional</small></summary>
         <div className="timing-fields">
-      <Input label="From date (IST)" name="workStartDate" type="date" min={task?.taskDate} max={today()} defaultValue={today()} />
+      <Input label="From date (IST)" name="workStartDate" type="date" min={task?.taskDate} max={today()} defaultValue={late ? task.taskDate : today()} />
       <Input label="From time (IST, optional)" name="shiftStart" type="time" required={false} />
-      <Input label="Till date (IST)" name="completionDate" type="date" min={task?.taskDate} max={today()} defaultValue={today()} />
+      <Input label="Till date (IST)" name="completionDate" type="date" min={task?.taskDate} max={today()} defaultValue={late ? task.taskDate : today()} />
       <div>
         <Input label="Till time (IST, optional)" name="shiftEnd" type="time" required={false} />
         <button type="button" className="secondary" onClick={event => {
@@ -613,6 +613,7 @@ function Reports({ data, from, to }) {
   for (const audit of data.audits) grouped.get(audit.userId)?.audits.push(audit);
   const rows = [...grouped.values()].map(({ person, tasks, audits }) => ({
     ...person, count: tasks.length,
+    latePunches: tasks.filter(task => task.latePunchOn).length,
     awaitingMarks: tasks.filter(task => task.updatedAt && task.awardedMarks == null).length,
     ...summary(tasks, audits)
   }));
@@ -655,10 +656,10 @@ function Reports({ data, from, to }) {
     <section className="panel dashboard-details">
       <h2>Employee breakdown</h2>
       <div className="table-wrap"><table>
-      <thead><tr><th>Employee</th><th>Completed / Assigned</th><th>Net / Max</th><th>Audit deduction</th><th>Completion</th></tr></thead>
+      <thead><tr><th>Employee</th><th>Completed / Assigned</th><th>Late punches</th><th>Net / Max</th><th>Audit deduction</th><th>Completion</th></tr></thead>
       <tbody>{rows.map(row => <tr key={row.id}>
         <td><a href={'?' + new URLSearchParams({ employee: row.id, from, to })} target="_blank" rel="noopener">{row.name} ↗</a><small>{row.email}</small></td>
-        <td>{row.completed} / {row.count}</td><td>{row.net} / {row.max}</td><td>{row.deduction}</td>
+        <td>{row.completed} / {row.count}</td><td>{row.latePunches}</td><td>{row.net} / {row.max}</td><td>{row.deduction}</td>
         <td className="performance"><PerformanceGauge percent={row.percent} label={row.name + ' performance'} /></td>
       </tr>)}</tbody>
       </table></div>
@@ -772,7 +773,7 @@ function TaskList({ data, admin, refresh }) {
               <td>{week}</td><td>{task.taskType}</td>
               <td>{displayedFrequency(task)}</td>
               <td>{task.assignedBy || '—'}</td>
-              <td className={state === 'Done' || state === 'Completed' ? 'tracker-done' : ''}>{state}</td>
+              <td className={state === 'Done' || state === 'Completed' ? 'tracker-done' : ''}>{state}{task.latePunchOn && <small>Late punch · {task.latePunchOn} IST</small>}</td>
               <td>{score.marked ? score.netPoints : 'Awaiting marks'} / {task.maxPoints}</td>
               <td>{task.shiftStart && task.shiftEnd ? <>
                 {task.workStartDate && task.workStartDate !== task.completionDate && <>{task.workStartDate} </>}
@@ -787,7 +788,8 @@ function TaskList({ data, admin, refresh }) {
             : <p>Received {task.received} · Done {task.done} · Actual {task.actualMins} min · Allowed {task.allowedMins} min · Max {task.maxPoints} pts</p>}
           {score.marked && <ol>{score.steps.map(step => <li key={step}>{step.replace(/^\d+\. /, '')}</li>)}</ol>}
           {(task.updatedAt || task.missed) && task.remarks && <p><strong>Remarks:</strong> {task.remarks}</p>}
-          {!admin && task.missed && <Form key={task.revision} submit="Save reason" action={async ({ reason }) => {
+          {!admin && task.canLatePunch && <FillTask tasks={[task]} refresh={refresh} late />}
+          {!admin && task.missed && !task.canLatePunch && <Form key={task.revision} submit="Save reason" action={async ({ reason }) => {
             await api('tasks/' + task.id + '/missed-reason', 'PATCH', { reason, revision: task.revision });
             refresh();
           }}>
@@ -903,7 +905,7 @@ function DailyTaskHistory({ data, admin, refresh }) {
   if (!rows.length) return <p>No tasks or deductions in this period.</p>;
   return <section className="panel">
     <h2>Tasks and marks by date</h2>
-    <p className="muted">Open a date to see submitted and unsubmitted assignments.</p>
+    <p className="muted">{admin ? "Open a date to see task details and late punches." : "Open a past date and select an unsubmitted task to enter a late punch."}</p>
     <figure className="points-chart">
       <figcaption>Earned / total marks</figcaption>
       <ul>{[...rows].reverse().map(row => <li key={row.date}>
@@ -1213,6 +1215,7 @@ function Dashboard({ user, personalView, notificationHost }) {
             <div><dt>Filled</dt><dd>{personal.updated}</dd></div>
             <div><dt>Not filled</dt><dd>{performance.tasks.length - personal.updated}</dd></div>
             <div><dt>Completed / assigned</dt><dd>{personal.completed} / {performance.tasks.length}</dd></div>
+            {admin && <div><dt>Late punches</dt><dd>{performance.tasks.filter(task => task.latePunchOn).length}</dd></div>}
             <div><dt>Audit deduction</dt><dd>{personal.deduction}</dd></div>
           </dl>
           <SubmissionChart tasks={performance.tasks} />
