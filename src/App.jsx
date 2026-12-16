@@ -517,21 +517,29 @@ function status(task) {
   return task.done >= task.received ? 'Completed' : 'In progress';
 }
 
+function isCompleted(task) {
+  return !!task.updatedAt && ['Done', 'Completed'].includes(status(task));
+}
+function completionPercent(completed, assigned) {
+  return assigned ? round(completed / assigned * 100) : null;
+}
 function summary(tasks, audits) {
   let max = 0;
   let earned = 0;
   let updated = 0;
+  let completed = 0;
   let total = 0;
   for (const task of tasks) {
     if (!task.carryDate || task.awardedMarks != null) total += task.maxPoints;
     if (task.updatedAt) updated++;
+    if (isCompleted(task)) completed++;
     const score = calculateEntryScore(task);
     if (score.marked) max += task.maxPoints;
     earned += score.netPoints;
   }
   const deduction = round(audits.reduce((sum, audit) => sum + audit.penaltyPoints, 0));
   const net = round(Math.max(0, earned - deduction));
-  return { max: round(max), total: round(total), net, deduction, updated, percent: max ? round(net / max * 100) : null };
+  return { max: round(max), total: round(total), net, deduction, updated, completed, percent: completionPercent(completed, tasks.length) };
 }
 const pct = value => value === null ? '—' : value + '%';
 
@@ -563,7 +571,7 @@ function ScoreCheck({ data, from, to }) {
 
 function SubmissionChart({ tasks }) {
   if (!tasks.length) return null;
-  const completed = tasks.filter(task => task.updatedAt && ['Done', 'Completed'].includes(status(task))).length;
+  const completed = tasks.filter(isCompleted).length;
   const submitted = tasks.filter(task => task.updatedAt).length;
   const groups = [
     { name: 'Completed', count: completed, tone: 'done' },
@@ -613,34 +621,33 @@ function Reports({ data, from, to }) {
     (b.percent ?? -1) - (a.percent ?? -1) || a.name.localeCompare(b.name));
 
   const submitted = rows.reduce((total, row) => total + row.updated, 0);
-  const scored = rows.filter(row => row.percent !== null);
-  const eligibleMarks = scored.reduce((total, row) => total + row.max, 0);
-  const earnedMarks = scored.reduce((total, row) => total + row.net, 0);
+  const completed = rows.reduce((total, row) => total + row.completed, 0);
+  const scored = rows.filter(row => row.count > 0);
 
   return <div className="dashboard-report">
     <dl className="dashboard-kpis">
-      <div><dt>Team performance</dt><dd>{pct(eligibleMarks ? round(earnedMarks / eligibleMarks * 100) : null)}</dd>
-        <small>{round(earnedMarks)} / {round(eligibleMarks)} net points</small></div>
+      <div><dt>Team task completion</dt><dd>{pct(completionPercent(completed, data.tasks.length))}</dd>
+        <small>{completed} / {data.tasks.length} tasks completed</small></div>
       <div><dt>Tasks submitted</dt><dd>{submitted}</dd>
         <small>Of {data.tasks.length} assigned in this period</small></div>
-      <div><dt>Employees with scores</dt><dd>{scored.length}</dd>
+      <div><dt>Employees with assigned tasks</dt><dd>{scored.length}</dd>
         <small>Of {rows.length} employees</small></div>
     </dl>
     <SubmissionChart tasks={data.tasks} />
     <figure className="points-chart">
       <figcaption>Employee performance</figcaption>
-      <p className="muted">Highest to lowest by performance percentage</p>
+      <p className="muted">Highest to lowest by task completion percentage</p>
       <ul>
         {rankedRows.map(row => <li key={row.id}>
           <span>
             <a href={'?' + new URLSearchParams({ employee: row.id, from, to })}>{row.name}</a>
-            <small>{row.updated} / {row.count} submitted{row.awaitingMarks > 0 && ` · ${row.awaitingMarks} awaiting marks`}</small>
+            <small>{row.completed} / {row.count} completed{row.awaitingMarks > 0 && ` · ${row.awaitingMarks} awaiting marks`}</small>
             {row.deduction > 0 && <small>{row.deduction} pts deducted</small>}
           </span>
           <div className="points-track percentage-track" aria-hidden="true">
             <div className="points-earned" style={{ width: Math.min(100, row.percent ?? 0) + '%' }} />
           </div>
-          <span>{row.percent === null ? 'Unmarked' : row.net + ' / ' + row.max + ' pts'}</span>
+          <span>{row.net} / {row.max} pts</span>
           <PerformanceGauge percent={row.percent} label={row.name + ' performance'} />
         </li>)}
       </ul>
@@ -648,10 +655,10 @@ function Reports({ data, from, to }) {
     <section className="panel dashboard-details">
       <h2>Employee breakdown</h2>
       <div className="table-wrap"><table>
-      <thead><tr><th>Employee</th><th>Updates</th><th>Net / Max</th><th>Audit deduction</th><th>Performance</th></tr></thead>
+      <thead><tr><th>Employee</th><th>Completed / Assigned</th><th>Net / Max</th><th>Audit deduction</th><th>Completion</th></tr></thead>
       <tbody>{rows.map(row => <tr key={row.id}>
         <td><a href={'?' + new URLSearchParams({ employee: row.id, from, to })} target="_blank" rel="noopener">{row.name} ↗</a><small>{row.email}</small></td>
-        <td>{row.updated} / {row.count}</td><td>{row.net} / {row.max}</td><td>{row.deduction}</td>
+        <td>{row.completed} / {row.count}</td><td>{row.net} / {row.max}</td><td>{row.deduction}</td>
         <td className="performance"><PerformanceGauge percent={row.percent} label={row.name + ' performance'} /></td>
       </tr>)}</tbody>
       </table></div>
@@ -893,8 +900,8 @@ function DailyTaskHistory({ data, admin, refresh }) {
     ({ date, entries, ...summary(entries.tasks, entries.audits) }));
   if (!rows.length) return <p>No tasks or deductions in this period.</p>;
   return <section className="panel">
-    <h2>Marks by date</h2>
-    <p className="muted">Use the Weekly, Monthly or Yearly filter to find tasks scheduled for that period.</p>
+    <h2>Tasks and marks by date</h2>
+    <p className="muted">Open a date to see submitted and unsubmitted assignments.</p>
     <figure className="points-chart">
       <figcaption>Earned / total marks</figcaption>
       <ul>{[...rows].reverse().map(row => <li key={row.date}>
@@ -903,8 +910,8 @@ function DailyTaskHistory({ data, admin, refresh }) {
         <span>{row.net} / {row.total} pts</span>
       </li>)}</ul>
     </figure>
-    {rows.map(({ date, entries, net, total }) => <details className="task" key={date}>
-      <summary>{date} · {net} / {total} pts · {entries.tasks.length} tasks</summary>
+    {rows.map(({ date, entries, net, total, updated, completed }) => <details className="task" key={date}>
+      <summary>{date} · {completed} / {entries.tasks.length} completed · {updated} submitted · {entries.tasks.length - updated} not submitted · {net} / {total} pts</summary>
       <TaskList data={{ ...data, tasks: entries.tasks }} admin={admin} refresh={refresh} />
       {entries.audits.length > 0 && <ul>{entries.audits.map(audit =>
         <li key={audit.id}>{audit.description} · −{audit.penaltyPoints} pts</li>)}</ul>}
@@ -1126,7 +1133,6 @@ function Dashboard({ user, personalView, notificationHost }) {
       task.updatedAt || taskFrequency(task) !== 'Daily' || !holidayDates.has(task.taskDate))
   };
   const personal = performance && summary(performance.tasks, performance.audits);
-  const doneCount = report?.tasks.filter(task => task.updatedAt && ['Done', 'Completed'].includes(status(task))).length;
 
   const navigation = [
     ['Tasks & scoring', [['assign', 'Assign tasks'], ['marks', 'Task marks'], ['audits', 'Deductions']]],
@@ -1191,15 +1197,16 @@ function Dashboard({ user, personalView, notificationHost }) {
         {admin && !employee && tab === 'dashboard' && <>
           <Reports data={performance} from={from} to={to} />
           <ScoreCheck data={performance} from={from} to={to} />
+          <DailyTaskHistory data={performance} admin={admin} refresh={refresh} />
         </>}
         {(showMyReports || employee) && <section className="panel">
           <h2>Performance for selected dates</h2>
           <dl className="metrics">
-            <div><dt>Performance</dt><dd>{pct(personal.total ? round(personal.net / personal.total * 100) : null)}</dd></div>
+            <div><dt>Task completion</dt><dd>{pct(personal.percent)}</dd></div>
             <div><dt>Points earned / total</dt><dd>{personal.net} / {personal.total}</dd></div>
             <div><dt>Filled</dt><dd>{personal.updated}</dd></div>
             <div><dt>Not filled</dt><dd>{performance.tasks.length - personal.updated}</dd></div>
-            <div><dt>Done</dt><dd>{doneCount}</dd></div>
+            <div><dt>Completed / assigned</dt><dd>{personal.completed} / {performance.tasks.length}</dd></div>
             <div><dt>Audit deduction</dt><dd>{personal.deduction}</dd></div>
           </dl>
           <SubmissionChart tasks={performance.tasks} />
