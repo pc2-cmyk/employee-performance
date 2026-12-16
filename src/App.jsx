@@ -941,7 +941,7 @@ function AssignmentMarks({ data, refresh }) {
       </Select>
     </div>
     {tasks.length ? <div className="table-wrap"><table>
-      <thead><tr><th>Employee</th><th>Task</th><th>Frequency</th><th>Max marks</th><th>Default marks on completion</th></tr></thead>
+      <thead><tr><th>Employee</th><th>Task</th><th>Frequency</th><th>Max marks</th><th>Default marks on completion</th><th>Manage assignment</th></tr></thead>
       <tbody>{tasks.map(task => <tr key={task.id}>
         <td>{names.get(task.userId)}</td><td>{task.taskName}</td>
         <td>{displayedFrequency(task)}</td><td>{task.maxPoints}</td>
@@ -954,6 +954,12 @@ function AssignmentMarks({ data, refresh }) {
           <input aria-label={'Default marks for ' + task.taskName} name="marks" type="number"
             min="0" max={task.maxPoints} step="any" placeholder="Uses max marks" defaultValue={task.defaultMarks ?? ''} />
         </Form></td>
+        <td><details>
+          <summary>Edit or delete</summary>
+          <TaskForm key={task.revision} task={task} refresh={refresh} />
+          <AssignmentCompletion task={task} refresh={refresh} />
+          <DeleteTask task={task} refresh={refresh} />
+        </details></td>
       </tr>)}</tbody>
     </table></div> : <p>No assignments found.</p>}
   </section>;
@@ -1265,14 +1271,15 @@ function Dashboard({ user, personalView, notificationHost }) {
           </section>
           <section className="panel"><h2>Employee accounts</h2><PeopleForms accounts={report.accounts ?? []} people={(report.accounts ?? []).filter(item => item.role === 'Employee' && !item.archivedOn)} refresh={refresh} /></section>
           <details className="panel">
-            <summary>Reset performance data</summary>
-            <p>This permanently clears task assignments, recurring schedules, submissions, marks and deductions for everyone. Accounts, leave records and holidays are kept.</p>
-            <Form clear submit="Reset performance for everyone" action={async data => {
+            <summary>Clear past performance</summary>
+            <p>Permanently clear historical punches, marks and deductions before {today()} (IST). Today’s tasks, current recurring periods, open one-time assignments and assignment settings are kept.</p>
+            <Form clear submit="Clear past performance for everyone" action={async data => {
               await api('performance-reset', 'POST', data);
               refresh();
             }}>
-              <label>Type RESET PERFORMANCE to confirm
-                <input name="confirmation" required pattern="RESET PERFORMANCE" autoComplete="off" />
+              <input type="hidden" name="cutoff" value={today()} />
+              <label>Type CLEAR PAST PERFORMANCE to confirm
+                <input name="confirmation" required pattern="CLEAR PAST PERFORMANCE" autoComplete="off" />
               </label>
             </Form>
           </details>
