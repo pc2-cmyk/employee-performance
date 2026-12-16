@@ -564,6 +564,7 @@ async function api(req, res, url) {
       people: admin ? await all("SELECT id,name,COALESCE(archivedEmail,email) AS email,archivedOn FROM users WHERE role='Employee' OR (role='Admin' AND email=?) ORDER BY name,email", dualAccessEmail) : [profile(user)],
       activeTasks,
       tasks: tasks.filter(task => !leaveApplies(task)),
+      leaveTasks: tasks.filter(leaveApplies),
       audits: (await all('SELECT * FROM audits WHERE auditDate BETWEEN ? AND ?' + scope + ' ORDER BY auditDate DESC,id DESC', ...args))
         .filter(audit => !isOnLeave(audit.userId, audit.auditDate))
     });
