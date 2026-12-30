@@ -135,6 +135,17 @@ const correctAnjaliEmail = `
     AND NOT EXISTS (SELECT 1 FROM users AS existing WHERE existing.email='office.4@mrengineers.com')
 `;
 
+const claimHrAdmin = `
+  INSERT INTO app_migrations(name)
+  SELECT 'grant_hr_admin'
+  WHERE EXISTS (SELECT 1 FROM users WHERE email='hr@mrengineers.com' AND archivedOn IS NULL)
+  ON CONFLICT(name) DO NOTHING
+`;
+const grantHrAdmin = `
+  UPDATE users SET role='Admin'
+  WHERE email='hr@mrengineers.com' AND role='Employee' AND archivedOn IS NULL
+`;
+
 async function connect() {
   if (connectionString) {
     const { Pool } = await import('pg');
@@ -171,6 +182,7 @@ async function connect() {
       if ((await client.query(claimAtulMigration)).rowCount) await client.query(restoreAtulSchedule);
       if ((await client.query(claimScoreRepair)).rowCount) await client.query(repairCompletionMarks);
       if ((await client.query(claimAnjaliEmailCorrection)).rowCount) await client.query(correctAnjaliEmail);
+      if ((await client.query(claimHrAdmin)).rowCount) await client.query(grantHrAdmin);
       await client.query('COMMIT');
     } catch (error) {
       await client.query('ROLLBACK');
@@ -257,6 +269,7 @@ async function connect() {
     if (db.prepare(claimAtulMigration).run().changes) db.exec(restoreAtulSchedule);
     if (db.prepare(claimScoreRepair).run().changes) db.exec(repairCompletionMarks);
     if (db.prepare(claimAnjaliEmailCorrection).run().changes) db.exec(correctAnjaliEmail);
+    if (db.prepare(claimHrAdmin).run().changes) db.exec(grantHrAdmin);
     db.exec('COMMIT');
   } catch (error) {
     db.exec('ROLLBACK');
