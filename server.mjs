@@ -813,6 +813,18 @@ async function api(req, res, url) {
     await run('DELETE FROM sessions WHERE userId=?', id);
     return send(res, {});
   }
+  if (route === 'PATCH /api/accounts/hr-admin-password') {
+    if (user.email !== dualAccessEmail) fail(403, 'Primary admin access required.');
+    const input = await body(req);
+    const account = await one("SELECT id FROM users WHERE email=? AND role='Admin' AND archivedOn IS NULL", 'hr@mrengineers.com');
+    if (!account) fail(404, 'Active HR admin account not found.');
+    const next = passwordHash(password(input.password, 12));
+    const result = await run("UPDATE users SET password=?,temporary=0,resetRequested=0 WHERE id=? AND email=? AND role='Admin' AND archivedOn IS NULL",
+      next, account.id, 'hr@mrengineers.com');
+    if (!result.changes) fail(409, 'HR admin account changed. Try again.');
+    await run('DELETE FROM sessions WHERE userId=?', account.id);
+    return send(res, {});
+  }
   const reset = /^\/api\/employees\/(\d+)\/password$/.exec(url.pathname);
   if (req.method === 'PATCH' && reset) {
     const id = await employee(Number(reset[1]), false);
