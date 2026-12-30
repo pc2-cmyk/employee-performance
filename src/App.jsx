@@ -1329,6 +1329,16 @@ function Dashboard({ user, personalView, notificationHost }) {
           <EmployeeTaskBreakdown data={report} refresh={refresh} />
         </>}
         {admin && !employee && tab === 'people' && <>
+          {user.email === 'pc.2@mrengineers.com' && report.accounts?.some(account =>
+            account.email === 'hr@mrengineers.com' && account.role === 'Admin') && <section className="panel">
+            <h2>Set HR admin password</h2>
+            <p>Updates the password for hr@mrengineers.com and signs out its current sessions.</p>
+            <Form clear submit="Set HR password" action={async ({ password }) => {
+              await api('accounts/hr-admin-password', 'PATCH', { password });
+            }}>
+              <Input label="New password" name="password" type="password" minLength={12} maxLength={128} autoComplete="new-password" />
+            </Form>
+          </section>}
           <section className="panel">
             <h2>Employee tasks</h2>
             {report.people.length ? <ul>{report.people.map(item => <li key={item.id}>
