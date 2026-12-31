@@ -1383,7 +1383,7 @@ export default function App() {
   }
   return <>
     <header><div className="shell header-content"><div className="brand">{user && <span className="brand-logo"><img src="/gms-logo-v2.webp" alt="GMS" /></span>}<span><strong>Employee Performance</strong><small>MR Engineers</small></span></div>
-      {user && <div className="account"><div ref={setNotificationHost} className="notification-host" /><span className="account-name"><strong>{user.name}</strong><small>{user.role}</small></span>{!user.temporary && <button className="secondary" onClick={logout}>Sign out</button>}</div>}
+      {user && <div className="account"><div ref={setNotificationHost} className="notification-host" /><span className="account-name"><strong>{user.email === 'hr@mrengineers.com' ? 'HR MANAGER' : user.name}</strong><small>{user.role}</small></span>{!user.temporary && <button className="secondary" onClick={logout}>Sign out</button>}</div>}
     </div></header>
     <main className="shell">
       {error && <p className="error" role="alert">{error}</p>}
